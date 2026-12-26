@@ -1,0 +1,62 @@
+name: Verdandi
+description: Пишет в PR одним комментарием, какие библиотеки Maven на самом деле сменили версию
+inputs:
+  mode:
+    description: collect — построить списки (первая задача), comment — написать комментарий (вторая)
+    required: true
+  base:
+    description: С чем сравнивать. У PR это первый родитель слияния, поэтому checkout нужен с fetch-depth 2
+    default: HEAD^1
+  pom:
+    description: Корневой pom.xml
+    default: pom.xml
+  maven:
+    description: Чем запускать Maven
+    default: mvn
+  timeout:
+    description: Сколько секунд ждать одно дерево
+    default: "600"
+  comment-when:
+    description: changes — писать, когда есть о чём; always — и когда библиотеки не изменились
+    default: changes
+  github-token:
+    description: Токен для комментария, нужен только во второй задаче
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Построить списки до и после
+      if: inputs.mode == 'collect'
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        POM: ${{ inputs.pom }}
+        MAVEN: ${{ inputs.maven }}
+        TIMEOUT: ${{ inputs.timeout }}
+      run: >-
+        python3 -I "$GITHUB_ACTION_PATH/verdandi.py" collect --repo "$GITHUB_WORKSPACE"
+        --base "$BASE" --pom "$POM" --mvn "$MAVEN" --timeout "$TIMEOUT" --out "$RUNNER_TEMP/verdandi"
+    - name: Передать списки второй задаче
+      if: inputs.mode == 'collect'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: verdandi
+        path: ${{ runner.temp }}/verdandi/spiski.json
+        retention-days: 7
+        if-no-files-found: error
+        overwrite: true
+    - name: Взять списки
+      if: inputs.mode == 'comment'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: verdandi
+        path: ${{ runner.temp }}/verdandi
+    - name: Написать комментарий
+      if: inputs.mode == 'comment'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        WHEN: ${{ inputs.comment-when }}
+      run: >-
+        python3 -I "$GITHUB_ACTION_PATH/verdandi.py" comment
+        --data "$RUNNER_TEMP/verdandi/spiski.json" --when "$WHEN"
