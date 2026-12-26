@@ -1,0 +1,6 @@
+target-version = "py311"
+line-length = 130
+
+[lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"] # буквы кириллицы — не опечатка

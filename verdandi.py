@@ -1,0 +1,556 @@
+#!/usr/bin/env python3
+"""Verdandi: какие библиотеки Maven на самом деле сменили версию в этом PR.
+
+Две половины, у каждой своя задача в workflow:
+
+  collect  запускает Maven на коде PR и пишет списки в JSON. Прав нет, токена нет.
+  comment  кода проекта не видит. Читает JSON, проверяет каждое поле и пишет один комментарий.
+
+JSON из первой половины — чужие данные: PR мог подменить в нём что угодно. Поэтому текст комментария
+целиком собирает вторая половина, а из файла берёт только то, что похоже на координаты библиотеки.
+Только стандартная библиотека Python, ставить ничего не нужно.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from collections import defaultdict
+from pathlib import Path
+
+PLUGIN = "org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree"
+MARKER = "<!-- verdandi -->"
+FORMAT = 1
+MAX_JSON = 20 * 1024 * 1024
+MAX_BODY = 60_000  # предел GitHub — 65 536 знаков
+SHOW = 12  # строк в одном разделе до «и ещё N»
+REST = 25  # семей в строке «Остальное»
+
+# ---------------------------------------------------------------- первая половина: списки
+
+
+def git(repo, *args):
+    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
+    if done.returncode:
+        raise SystemExit(f"git {args[0]}: {done.stderr.strip()}")
+    return done.stdout
+
+
+def run_maven(mvn, folder, pom, out_name, log, timeout):
+    """Одно дерево. 429 от хранилища — не ошибка проекта: ждём и повторяем, но не больше двух раз."""
+    command = [mvn, "-B", "-ntp", "-T1", "-f", str(folder / pom), PLUGIN,
+               "-DoutputType=json", f"-DoutputFile={out_name}"]
+    for pause in (60, 180, None):
+        start = log.tell()
+        try:
+            code = subprocess.run(command, cwd=folder, stdout=log, stderr=subprocess.STDOUT,
+                                  timeout=timeout, check=False).returncode
+        except subprocess.TimeoutExpired:
+            return "timeout"
+        except FileNotFoundError:
+            return "no-maven"
+        if code == 0:
+            return "ok"
+        log.flush()
+        with open(log.name, encoding="utf-8", errors="replace") as text:
+            text.seek(start)
+            busy = re.search(r"\b429\b|Too Many Requests", text.read())
+        if not busy or pause is None:
+            return "maven-failed"
+        time.sleep(pause)
+    return "maven-failed"
+
+
+def read_modules(folder, out_name):
+    """Дерево каждого модуля → плоский список. via — прямая зависимость, которая принесла библиотеку."""
+    modules = {}
+    for file in sorted(folder.rglob(out_name)):
+        tree = json.loads(file.read_text(encoding="utf-8"))
+        deps, queue = [], [(child, None) for child in tree.get("children", [])]
+        while queue:
+            node, via = queue.pop()
+            name = f"{node['groupId']}:{node['artifactId']}"
+            deps.append([node["groupId"], node["artifactId"], node["type"], node["classifier"], node["version"],
+                         node["scope"], node["optional"] == "true", via or ""])
+            queue += [(child, via or name) for child in node.get("children", [])]
+        path = file.parent.relative_to(folder).as_posix()
+        modules[path] = {"id": f"{tree['groupId']}:{tree['artifactId']}", "deps": sorted(deps)}
+    return modules
+
+
+def collect(args):
+    repo, out = Path(args.repo).resolve(), Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    head = git(repo, "rev-parse", "HEAD").strip()
+    base = git(repo, "rev-parse", "--verify", f"{args.base}^{{commit}}").strip()
+    changed, lines = [], [0, 0]
+    for row in git(repo, "diff", "--no-renames", "--numstat", "-z", base, head, "--", ":(glob)**/pom.xml").split("\0"):
+        if row:
+            plus, minus, path = row.split("\t", 2)
+            changed.append(path)
+            lines = [lines[0] + int(plus), lines[1] + int(minus)]
+    result = {"format": FORMAT, "base": base, "head": head, "changed_poms": changed, "lines": lines, "sides": {}}
+    work = Path(tempfile.mkdtemp(prefix="verdandi-"))
+    # Имя файла случайное: PR не сможет подложить готовый список под этим именем.
+    out_name = f"derevo-{secrets.token_hex(12)}.json"
+    try:
+        for side, revision in (("before", base), ("after", head)):
+            folder = work / side
+            git(repo, "worktree", "add", "--quiet", "--detach", str(folder), revision)
+            with open(out / f"maven-{side}.log", "w+", encoding="utf-8") as log:
+                status = run_maven(args.mvn, folder, args.pom, out_name, log, args.timeout)
+            modules = {}
+            if status == "ok":
+                modules = read_modules(folder, out_name)
+                status = "ok" if modules else "empty"
+            result["sides"][side] = {"status": status, "modules": modules}
+            print(f"{side}: {status}, модулей {len(modules)}")
+            if status != "ok":
+                print(f"::warning::Список «{side}» не построен ({status}), журнал — maven-{side}.log")
+                tail = (out / f"maven-{side}.log").read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
+                print("\n".join("  " + line.replace("::", ": :") for line in tail))
+    finally:
+        for side in ("before", "after"):
+            subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(work / side)],
+                           capture_output=True, check=False)
+        shutil.rmtree(work, ignore_errors=True)
+    (out / "spiski.json").write_text(json.dumps(result), encoding="utf-8")
+    return 0
+
+
+# ---------------------------------------------------------------- проверка чужого JSON
+
+WORD = re.compile(r"[A-Za-z0-9_.\-]{1,200}")
+VERSION = re.compile(r"[A-Za-z0-9_.\-+]{1,120}")
+PATH = re.compile(r"[A-Za-z0-9_./\-]{1,200}")
+SHA = re.compile(r"[0-9a-f]{40}")
+SCOPES = {"compile", "runtime", "provided", "system", "test", ""}
+STATUSES = {"ok", "empty", "timeout", "maven-failed", "no-maven"}
+
+
+class BadData(ValueError):
+    """Файл списков не такой, каким его пишет collect."""
+
+
+def need(value, pattern, what):
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise BadData(f"недопустимое значение: {what}")
+    return value
+
+
+def shown_path(path):
+    """Путь с пробелами или кириллицей — не нападение, но в комментарий его дословно не пускаем."""
+    return path if isinstance(path, str) and PATH.fullmatch(path) else "(путь с особыми знаками)"
+
+
+def load(path):
+    if os.path.getsize(path) > MAX_JSON:
+        raise BadData("файл списков слишком большой")
+    try:
+        with open(path, encoding="utf-8") as file:
+            raw = json.load(file)
+        if raw["format"] != FORMAT:
+            raise BadData("другая версия формата")
+        data = {"base": need(raw["base"], SHA, "base"), "head": need(raw["head"], SHA, "head"),
+                "changed": [shown_path(p) for p in raw["changed_poms"][:200]],
+                "lines": [max(0, int(n)) for n in raw["lines"][:2]], "sides": {}}
+        for side in ("before", "after"):
+            source = raw["sides"][side]
+            if source["status"] not in STATUSES:
+                raise BadData("неизвестный статус")
+            modules = {}
+            for number, (folder, module) in enumerate(sorted(source["modules"].items())):
+                name = folder if PATH.fullmatch(folder) else f"modul-{number}"
+                group, artifact = need(module["id"], re.compile(r"[^:]+:[^:]+"), "модуль").split(":")
+                deps = []
+                for dep in module["deps"]:
+                    g, a, kind, classifier, version, scope, optional, via = dep
+                    if scope not in SCOPES:
+                        raise BadData("неизвестная область")
+                    for part in via.split(":") if via else ():
+                        need(part, WORD, "via")
+                    if classifier:
+                        need(classifier, WORD, "classifier")
+                    deps.append(((need(g, WORD, "groupId"), need(a, WORD, "artifactId"), need(kind, WORD, "type"),
+                                  classifier), need(version, VERSION, "version"), scope, bool(optional), via))
+                modules[name] = {"id": (need(group, WORD, "модуль"), need(artifact, WORD, "модуль")), "deps": deps}
+            data["sides"][side] = {"status": source["status"], "modules": modules}
+        return data
+    except BadData:
+        raise
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
+        raise BadData(f"файл списков не читается ({type(error).__name__})") from error
+
+
+# ---------------------------------------------------------------- сравнение версий
+
+QUALIFIERS = {"alpha": -5, "a": -5, "beta": -4, "b": -4, "milestone": -3, "m": -3, "rc": -2, "cr": -2,
+              "snapshot": -1, "": 0, "final": 0, "ga": 0, "release": 0, "sp": 1}
+
+
+def version_key(version):
+    """Порядок версий, как у Maven, в объёме нужном боту: числа числами, буквы по известному списку."""
+    key = []
+    for part in re.findall(r"\d+|[a-z]+", version.lower()):
+        if part.isdigit():
+            key.append((2, int(part), ""))
+            continue
+        drop_zeros(key)  # 2.0-rc1 и 2-rc1 — одно и то же
+        key.append((1, QUALIFIERS[part], "") if part in QUALIFIERS else (1, 2, part))
+    return drop_zeros(key)
+
+
+def drop_zeros(key):
+    while key and key[-1][:2] in ((2, 0), (1, 0)):
+        key.pop()
+    return key
+
+
+def compare_versions(left, right):
+    a, b = version_key(left), version_key(right)
+    empty = (1, 0, "")  # 1.0 старше 1.0-rc1, но младше 1.0.1 и 1.0-sp1
+    for i in range(max(len(a), len(b))):
+        x, y = a[i] if i < len(a) else empty, b[i] if i < len(b) else empty
+        if x != y:
+            return -1 if x < y else 1
+    return 0
+
+
+def step(before, after):
+    if compare_versions(before, after) > 0:
+        return "down"
+    first = [int(m.group()) if (m := re.match(r"\d+", v)) else -1 for v in (before, after)]
+    # Версии-даты (20261213) меняют первое число каждый год — это не скачок.
+    return "major" if first[0] != first[1] and max(first) < 1900 else "up"
+
+
+# ---------------------------------------------------------------- сравнение списков
+
+PRODUCT, BUILD, TESTS = "product", "build", "tests"
+
+
+def area(uses):
+    """Куда попадает библиотека, если смотреть на все модули сразу."""
+    if any(scope in ("compile", "runtime", "") and not optional for _, scope, optional, _ in uses.values()):
+        return PRODUCT
+    return BUILD if any(scope != "test" for _, scope, _, _ in uses.values()) else TESTS
+
+
+def by_library(modules, own):
+    """библиотека → {модуль: (версия, область, optional, via)}; собственные модули проекта не считаем."""
+    found = defaultdict(dict)
+    for name, module in modules.items():
+        for key, version, scope, optional, via in module["deps"]:
+            if key[:2] not in own:
+                found[key][name] = (version, scope, optional, "" if tuple(via.split(":")) in own else via)
+    return found
+
+
+def versions(uses):
+    return sorted({use[0] for use in uses.values()}, key=version_key)
+
+
+def compare(data):
+    before_modules, after_modules = data["sides"]["before"]["modules"], data["sides"]["after"]["modules"]
+    own = {m["id"] for m in (*before_modules.values(), *after_modules.values())}
+    before, after = by_library(before_modules, own), by_library(after_modules, own)
+    result = {"before": len(before), "after": len(after), "changed": [], "added": [], "removed": [],
+              "to_product": [], "split_new": [], "split_old": [],
+              "modules_added": sorted(after_modules.keys() - before_modules.keys()),
+              "modules_removed": sorted(before_modules.keys() - after_modules.keys())}
+    for key in sorted(before.keys() | after.keys()):
+        old, new = before.get(key), after.get(key)
+        if old is None:
+            result["added"].append((key, versions(new), area(new), any_via(new)))
+        elif new is None:
+            result["removed"].append((key, versions(old), area(old), any_via(old)))
+        else:
+            if area(old) == TESTS and area(new) == PRODUCT:
+                result["to_product"].append((key, versions(new), any_via(new)))
+            common = old.keys() & new.keys()
+            moved = not common and versions(old) != versions(new)
+            if moved or any(old[m][0] != new[m][0] for m in common):
+                result["changed"].append((key, versions(old), versions(new), area(new), any_via(new),
+                                          worst_step(old, new)))
+        if new and len(versions(new)) > 1:
+            where = defaultdict(list)
+            for module, use in new.items():
+                where[use[0]].append(module)
+            was_split = old is not None and len(versions(old)) >= len(versions(new))
+            result["split_old" if was_split else "split_new"].append((key, dict(sorted(where.items()))))
+    inside = before_modules.keys() | after_modules.keys()
+    result["outside"] = [p for p in data["changed"] if (os.path.dirname(p) or ".") not in inside]
+    return result
+
+
+def any_via(uses):
+    vias = sorted({use[3] for use in uses.values()})
+    return "" if "" in vias else vias[0]  # объявлена напрямую хоть где-то — «через» не нужно
+
+
+def worst_step(old, new):
+    """Модуль за модулем, а если общих модулей нет — по крайним версиям. Важнее всего понижение."""
+    pairs = [(old[m][0], new[m][0]) for m in old.keys() & new.keys() if old[m][0] != new[m][0]]
+    pairs = pairs or [(versions(old)[-1], versions(new)[-1])]
+    kinds = {step(*pair) for pair in pairs}
+    return next(kind for kind in ("down", "major", "up") if kind in kinds)
+
+
+# ---------------------------------------------------------------- текст
+
+WHY = {"maven-failed": "Maven завершился с ошибкой", "timeout": "Maven не уложился в отведённое время",
+       "no-maven": "на раннере нет Maven", "empty": "Maven не отдал ни одного списка"}
+AREA = {PRODUCT: "в продукт", BUILD: "только сборка", TESTS: "только тесты"}
+
+
+def plural(number, one, few, many):
+    tail, tens = number % 10, number % 100
+    word = one if tail == 1 and tens != 11 else few if 2 <= tail <= 4 and not 12 <= tens <= 14 else many
+    return f"{number} {word}"
+
+
+def name(key):
+    group, artifact, kind, classifier = key
+    extra = "".join(f":{part}" for part in (kind if kind != "jar" else "", classifier) if part)
+    return f"`{group}:{artifact}{extra}`"
+
+
+def joined(values):
+    return ", ".join(values)
+
+
+def places(where):
+    """1.4.0 в `app`; 1.6.0 в `db`"""
+    return "; ".join(f"{version} в " + ", ".join(f"`{m}`" for m in modules[:4]) for version, modules in where.items())
+
+
+def some(texts, limit=REST):
+    return " · ".join(texts[:limit]) + (f" · и ещё {len(texts) - limit} — в полном списке" if len(texts) > limit else "")
+
+
+def limited(rows, limit=SHOW):
+    return rows if len(rows) <= limit + 1 else [*rows[:limit], f"- …и ещё {len(rows) - limit} — в полном списке"]
+
+
+def families(changed):
+    """Одна строка на семью: 15 модулей Spring с одинаковым скачком читаются как одно событие."""
+    groups = defaultdict(list)
+    for key, old, new, where, _, kind in changed:
+        groups[(where, key[0], joined(old), joined(new), kind)].append(key)
+    rows = []
+    for (where, group, old, new, kind), keys in groups.items():
+        count = plural(len(keys), "библиотека", "библиотеки", "библиотек")
+        title = name(keys[0]) if len(keys) == 1 else f"`{group}` ({count})"
+        rows.append((where, kind, len(keys), f"{title} {old} → {new}"))
+    order = {PRODUCT: 0, BUILD: 1, TESTS: 2}
+    return sorted(rows, key=lambda row: (order[row[0]], -row[2], row[3]))
+
+
+def arrivals(rows, sign, word):
+    """Добавленное и убранное — по тому, кто принёс: одна строка `poi` и с ней 8 вместо девяти строк."""
+    groups = defaultdict(list)
+    for key, found, where, via in rows:
+        groups[via or ":".join(key[:2])].append((key, found, where, via))
+    out = []
+    for root, items in sorted(groups.items(), key=lambda pair: (-len(pair[1]), pair[0])):
+        own = [f"{name(k)} {joined(v)}{note(w)}" for k, v, w, via in items if not via]
+        rest = [f"`{k[1]}` {joined(v)}{note(w)}" for k, v, w, via in items if via]
+        line = f"{word}: {', '.join(own)}" if own else f"{word} через `{root}`: "
+        if rest:
+            line += (f", и с ней {len(rest)}: " if own else "") + ", ".join(rest[:6])
+            line += f" и ещё {len(rest) - 6}" if len(rest) > 6 else ""
+        out.append(f"- {sign} {line}")
+    return limited(out)
+
+
+def through(via):
+    return f" — через `{via}`" if via else ""
+
+
+def note(where):
+    return "" if where == PRODUCT else f" ({AREA[where]})"
+
+
+def render(data, run_url=""):
+    """→ (есть ли о чём писать, текст комментария)."""
+    failed = [(side, s["status"]) for side, s in data["sides"].items() if s["status"] != "ok"]
+    link = f" · [прогон]({run_url})" if run_url else ""
+    foot = f"\n<sub>Бот Verdandi сравнил `{data['base'][:8]}` и `{data['head'][:8]}`{link}</sub>\n"
+    out = [MARKER, "### Что приехало"]
+    if failed:
+        for side, status in failed:
+            out.append(f"⚠️ Не смог построить список библиотек **{'до' if side == 'before' else 'после'}** правки: "
+                       f"{WHY[status]}. Сравнения нет — это не значит, что изменений нет. Журнал — в прогоне.")
+        return True, "\n".join(out) + "\n" + foot
+
+    diff = compare(data)
+    changed = diff["changed"]
+    down = [c for c in changed if c[5] == "down"]
+    major = [c for c in changed if c[5] == "major"]
+    different = bool(changed or diff["added"] or diff["removed"] or diff["to_product"] or diff["split_new"])
+    # О том, чего бот не видел, он говорит сам: его молчание прочтут как «ничего не изменилось».
+    news = different or bool(diff["outside"])
+    poms = plural(len(data["changed"]), "файл", "файла", "файлов")
+    size = f"{poms} `pom.xml`, +{data['lines'][0]} −{data['lines'][1]}" if data["changed"] else "`pom.xml` не менялся"
+
+    if not different:
+        out.append(f"Библиотеки те же: {diff['before']} до правки и {diff['after']} после, версии совпали ({size}).")
+    else:
+        out.append(f"**Сменили версию: {len(changed)} из {diff['before']} · добавлено {len(diff['added'])} · "
+                   f"убрано {len(diff['removed'])} · понижено {len(down)}**\n")
+        parts = [(where, sum(c[3] == where for c in changed)) for where in (PRODUCT, BUILD, TESTS)]
+        split = ", ".join(f"{AREA[where]} — {n}" for where, n in parts if n)
+        out.append(f"Правка: {size}." + (f" Из сменивших версию: {split}." if split else ""))
+        rows = [f"- ⬇️ Версия **понизилась**: {name(k)} {joined(o)} → {joined(n)}{note(w)}{through(v)}"
+                for k, o, n, w, v, _ in down]
+        rows += [f"- 🔀 В модулях **разные версии**: {name(k)} — {places(where)}" for k, where in diff["split_new"]]
+        rows += [f"- ⬆️ Из тестов — в продукт: {name(k)} {joined(v)}{through(via)}" for k, v, via in diff["to_product"]]
+        for place in (PRODUCT, BUILD, TESTS):
+            jumps = [text for w, _, _, text in families(major) if w == place]
+            if jumps:
+                rows.append(f"- ⚠️ Сменилось первое число версии ({AREA[place]}): {some(jumps)}")
+        rows += arrivals(diff["added"], "➕", "Добавлено") + arrivals(diff["removed"], "➖", "Убрано")
+        if rows:
+            out += ["", "**Посмотреть глазами**", *rows]
+        rest = [text for w, _, _, text in families([c for c in changed if c[5] == "up"]) if w == PRODUCT]
+        if rest:
+            out += ["", f"**Остальное в продукт:** {some(rest)}"]
+    if diff["modules_added"] or diff["modules_removed"]:
+        marks = [f"+`{m}`" for m in diff["modules_added"]] + [f"−`{m}`" for m in diff["modules_removed"]]
+        out += ["", "Модули: " + ", ".join(limited(marks, 8))]
+    if diff["outside"]:
+        out += ["", "⚠️ **Не проверено:** " + ", ".join(f"`{p}`" for p in diff["outside"][:8])
+                + " — этот `pom.xml` не входит в сборку из корня, его библиотек в списке нет."]
+    if diff["split_old"]:
+        out += ["", "<details><summary>Разные версии в модулях — было и до этой правки: "
+                f"{len(diff['split_old'])}</summary>\n"]
+        out += [f"- {name(k)} — {places(where)}" for k, where in diff["split_old"][:30]] + ["</details>"]
+    body = "\n".join(out) + "\n"
+    if changed or diff["added"] or diff["removed"]:
+        head = "\n<details><summary>Полный список</summary>\n\n| библиотека | было | стало | куда |\n|---|---|---|---|\n"
+        tail = "\n</details>\n"
+        table = [f"| {name(k)} | {joined(o)} | {joined(n)} | {AREA[w]} |" for k, o, n, w, _, _ in changed]
+        table += [f"| {name(k)} | — | {joined(v)} | {AREA[w]} |" for k, v, w, _ in diff["added"]]
+        table += [f"| {name(k)} | {joined(v)} | — | {AREA[w]} |" for k, v, w, _ in diff["removed"]]
+        room, rows = MAX_BODY - len(body) - len(head) - len(tail) - len(foot) - 200, []
+        for row in table:
+            room -= len(row) + 1
+            if room < 0:
+                rows.append(f"\nНе поместилось строк: {len(table) - len(rows)}.")
+                break
+            rows.append(row)
+        body += head + "\n".join(rows) + tail
+    return news, body + foot
+
+
+# ---------------------------------------------------------------- вторая половина: комментарий
+
+
+class GitHub:
+    def __init__(self, token, repository, api="https://api.github.com"):
+        self.token, self.repository, self.api = token, repository, api.rstrip("/")
+
+    def call(self, method, path, body=None):
+        request = urllib.request.Request(
+            f"{self.api}/repos/{self.repository}{path}", method=method,
+            data=json.dumps(body).encode() if body is not None else None,
+            headers={"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json",
+                     "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "verdandi"})
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            return json.load(answer)
+
+    def own_comment(self, number, login):
+        """Свой прежний комментарий. Метку может вписать кто угодно, поэтому сверяем и автора."""
+        for page in range(1, 31):
+            batch = self.call("GET", f"/issues/{number}/comments?per_page=100&page={page}")
+            for item in batch:
+                if (item.get("user") or {}).get("login") == login and (item.get("body") or "").startswith(MARKER):
+                    return item
+            if len(batch) < 100:
+                return None
+        return None
+
+
+def publish(api, number, body, news, when, login):
+    """Один комментарий на PR: есть — обновить, нет — создать, сказать нечего — молчать."""
+    mine = api.own_comment(number, login)
+    if mine:
+        if mine["body"].strip() == body.strip():
+            return "не изменился"
+        api.call("PATCH", f"/issues/comments/{int(mine['id'])}", {"body": body})
+        return "обновлён"
+    if not news and when != "always":
+        return "не нужен"
+    api.call("POST", f"/issues/{number}/comments", {"body": body})
+    return "создан"
+
+
+def comment(args, env=os.environ, api_class=GitHub):
+    run_url = ""
+    if env.get("GITHUB_RUN_ID"):
+        run_url = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
+    try:
+        news, body = render(load(args.data), run_url)
+    except (BadData, OSError) as error:
+        print(f"::error::Списки не приняты: {error}")
+        return 1
+    if env.get("GITHUB_STEP_SUMMARY"):
+        with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            summary.write(body)
+    else:
+        print(body)
+    if not env.get("GITHUB_EVENT_PATH"):
+        return 0
+    # Номер PR берём из события, а не из файла: иначе PR мог бы писать в чужой PR.
+    with open(env["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
+        pull = json.load(file).get("pull_request")
+    if not pull:
+        print("Это не PR — итог только в сводке прогона.")
+        return 0
+    if ((pull["head"].get("repo") or {}).get("full_name")) != env["GITHUB_REPOSITORY"]:
+        print("::notice::PR из форка: права писать комментарий нет, итог — в сводке прогона.")
+        return 0
+    if not env.get("GITHUB_TOKEN"):
+        print("::notice::Токен не передан, итог — в сводке прогона.")
+        return 0
+    api = api_class(env["GITHUB_TOKEN"], env["GITHUB_REPOSITORY"], env.get("GITHUB_API_URL", "https://api.github.com"))
+    try:
+        print("Комментарий", publish(api, int(pull["number"]), body, news, args.when, args.login))
+    except urllib.error.HTTPError as error:
+        # Чужой PR из-за бота красным не делаем: итог уже в сводке.
+        print(f"::warning::GitHub ответил {error.code}, комментария нет, итог — в сводке прогона."
+              + (" Проверьте право pull-requests: write." if error.code in (403, 404) else ""))
+    except urllib.error.URLError as error:
+        print(f"::warning::GitHub недоступен ({type(error.reason).__name__}), итог — в сводке прогона.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Какие библиотеки сменили версию в этом PR")
+    commands = parser.add_subparsers(dest="command", required=True)
+    first = commands.add_parser("collect", help="построить списки до и после (запускает Maven)")
+    first.add_argument("--repo", default=".")
+    first.add_argument("--base", default="HEAD^1", help="с чем сравнивать; у PR это первый родитель слияния")
+    first.add_argument("--pom", default="pom.xml")
+    first.add_argument("--mvn", default="mvn")
+    first.add_argument("--timeout", type=int, default=600, help="секунд на одно дерево")
+    first.add_argument("--out", required=True)
+    second = commands.add_parser("comment", help="проверить списки и написать комментарий")
+    second.add_argument("--data", required=True)
+    second.add_argument("--when", choices=("changes", "always"), default="changes")
+    second.add_argument("--login", default="github-actions[bot]")
+    args = parser.parse_args(argv)
+    return collect(args) if args.command == "collect" else comment(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
