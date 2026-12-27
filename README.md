@@ -120,4 +120,4 @@ python3 verdandi.py comment --data /tmp/spiski/spiski.json
 
 Об уязвимости — только закрыто: [SECURITY.md](SECURITY.md).
 
-Лицензия ещё не выбрана. Пока её нет, код можно читать, а брать к себе — только с разрешения авторов.
+Лицензия — Apache 2.0, текст — в [LICENSE](LICENSE).
