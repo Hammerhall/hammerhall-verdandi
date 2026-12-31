@@ -120,6 +120,15 @@ class OneModule(unittest.TestCase):
         self.assertIn("Добавлено: `ru.lib:tablica` 5, и с ней 8: `t0` 1", body)
         self.assertIn("и ещё 2", body)
 
+    def test_namesakes_from_different_groups_get_full_names(self):
+        def side(version, twin, twin_version, extra):
+            brought = [dep(twin, twin_version, via="ru.lib:a"), dep(extra, "1", via="ru.lib:a")]
+            return {".": module("app", dep("ru.lib:a", version), *brought)}
+        before, after = side("1", "ru.staraya:razbor", "2.21", "ru.lib:x"), side("2", "ru.novaya:razbor", "3.1", "ru.lib:y")
+        _, body = text(lists(before, after))
+        self.assertIn("Добавлено через `ru.lib:a`: `y` 1, `ru.novaya:razbor` 3.1", body)
+        self.assertIn("Убрано через `ru.lib:a`: `x` 1, `ru.staraya:razbor` 2.21", body)
+
     def test_same_library_with_classifier_is_separate(self):
         native = dep("ru.lib:net", "1.0")
         native[3] = "linux-x86_64"
@@ -269,13 +278,14 @@ class FakeGitHub:
 class Comment(unittest.TestCase):
     LOGIN = "github-actions[bot]"
 
-    def run_comment(self, github, raw=None, fork=False, when="changes", number=7):
+    def run_comment(self, github, raw=None, fork=False, when="changes", number=7, commit="c" * 40):
         raw = raw or lists({".": module("app", dep("ru.lib:a", "1.0"))}, {".": module("app", dep("ru.lib:a", "2.0"))})
         with tempfile.TemporaryDirectory() as folder:
             data, event, summary = Path(folder, "s.json"), Path(folder, "e.json"), Path(folder, "summary.md")
             data.write_text(json.dumps(raw), encoding="utf-8")
             repo = "chuzhoj/primer" if fork else "komanda/primer"
-            event.write_text(json.dumps({"pull_request": {"number": number, "head": {"repo": {"full_name": repo}}}}))
+            pull = {"number": number, "head": {"sha": commit, "repo": {"full_name": repo}}}
+            event.write_text(json.dumps({"pull_request": pull}))
             env = {"GITHUB_REPOSITORY": "komanda/primer", "GITHUB_EVENT_PATH": str(event), "GITHUB_TOKEN": "t",
                    "GITHUB_STEP_SUMMARY": str(summary)}
             args = mock.Mock(data=str(data), when=when, login=self.LOGIN)
@@ -294,6 +304,15 @@ class Comment(unittest.TestCase):
         code, _, summary = self.run_comment(github)
         self.assertEqual((code, self.writes(github)), (0, [("POST", "/issues/7/comments")]))
         self.assertIn("Что приехало", summary)
+
+    def test_author_sees_his_own_commit(self):
+        base = f"сравнил `{'a' * 8}` и"
+        for commit, words in (("c" * 40, f"{base} его слияние с коммитом `{'c' * 8}`"),
+                              (HEAD, f"{base} `{'b' * 8}`"),              # собрали сам коммит, а не слияние
+                              ("`@vasya`", f"{base} `{'b' * 8}`"), (None, f"{base} `{'b' * 8}`")):
+            _, _, summary = self.run_comment(FakeGitHub(), commit=commit)
+            self.assertIn(words, summary, commit)
+            self.assertNotIn("vasya", summary)
 
     def test_second_time_updates_the_same_one(self):
         github = FakeGitHub([{"id": 1, "user": {"login": "vasya"}, "body": "ок"}, self.mine()])
