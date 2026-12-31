@@ -10,8 +10,8 @@ One line in `pom.xml` changes dozens of libraries. Verdandi tells the pull reque
 Maven really moved to another version, what came in, what went away and where a version went down. It never turns the pull
 request red and never edits anything.
 
-> ⚠️ **Prototype.** There are no releases yet. The first run on a live pull request went well: the lists matched
-> `mvn dependency:tree` line by line. We answer once a week.
+> **Young, but checked.** On real projects the lists match `mvn dependency:tree` line by line. What changed from release to
+> release is in [CHANGELOG.md](CHANGELOG.md). We answer once a week.
 
 ## What it looks like
 
@@ -42,8 +42,17 @@ Put [`primer/verdandi.yml`](primer/verdandi.yml) into `.github/workflows/`. It h
 | `lists` | runs Maven on the code of the pull request and lists the libraries before and after | read the code, nothing else |
 | `comment` | checks the lists and writes the comment; never sees the code of the project | `pull-requests: write`, nothing else |
 
-In the two `uses:` lines replace the zeros with the full SHA of a commit from the main branch: there are no releases yet. No
-secrets are needed.
+No secrets are needed. The bot is called by the full SHA of a commit, the same in both `uses:` lines. The example already has a
+real one, from the main branch; take the SHA of the latest [release](https://github.com/Hammerhall/hammerhall-verdandi/releases)
+instead:
+
+```bash
+git ls-remote https://github.com/Hammerhall/hammerhall-verdandi 'refs/tags/v*'
+```
+
+If a version has two lines, you need the one that ends in `^{}`. Write the version next to the SHA, as in
+`…@<40 characters> # v0.1.0`: Dependabot and Renovate understand that and will offer the next release themselves. Do not put the tag
+instead of the SHA: a tag can be moved to another commit, and then you would run code nobody has looked at.
 
 `pull-requests: write` covers labels as well as comments. If a label starts something in your project, begin without this
 permission: the pull request will not turn red, and the result will stay in the run summary.
