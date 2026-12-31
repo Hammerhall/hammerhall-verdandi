@@ -5,6 +5,7 @@ import http.server
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import verdandi as bot
 
 BASE, HEAD = "a" * 40, "b" * 40
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def setUpModule():
+    bot.speak("ru")  # большая часть проверок — по русскому тексту; английскому посвящён класс Languages
 
 
 def dep(coord, version, scope="compile", optional=False, via=""):
@@ -46,7 +52,7 @@ def lists(before, after, statuses=("ok", "ok"), **about):
 
 def loaded(raw):
     with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder, "spiski.json")
+        path = Path(folder, "lists.json")
         path.write_text(json.dumps(raw), encoding="utf-8")
         return bot.load(path)
 
@@ -263,7 +269,7 @@ class ManyProjects(unittest.TestCase):
     def test_nothing_is_dropped_in_silence(self):
         _, body = text(many(*(self.one(f"p{i}", "1", "1") for i in range(90)), unchecked=[f"x{i}/pom.xml" for i in range(300)]))
         self.assertIn("Проверено проектов: 90, без изменений — 90.", body)
-        self.assertIn("`p19/pom.xml` — 1, и ещё 70.", body)
+        self.assertIn("`p19/pom.xml` — 1 и ещё 70.", body)
         self.assertIn("и ещё 280.", body)
         self.assertLess(len(body), 65_536)
 
@@ -455,6 +461,108 @@ class BadSamples(unittest.TestCase):
         self.assertTrue(body.rstrip().endswith("</sub>"))
 
 
+def sample():
+    """Выдуманный проект из README: касса, склад и таблицы."""
+    def platform(version):
+        return [dep(f"ru.primer.platforma:{x}", version) for x in ("yadro", "veb", "dannye", "zapusk")]
+    root = {".": module("koren")}
+    before = {**root, "kassa": module("kassa", *platform("4.1.0"), dep("ru.primer.utka:proverki", "7.5.0"),
+                                      dep("ru.primer.setka:klient", "5.2.1"), dep("ru.primer.proba:zhurnal", "1.0", "test"),
+                                      dep("ru.primer.baza:fajly", "1.4.0")), "sklad": module("sklad")}
+    excel = "ru.primer.tablicy:excel"
+    after = {**root, "kassa": module("kassa", *platform("4.2.0"), dep("ru.primer.utka:proverki", "7.3.0", via=excel),
+                                     dep("ru.primer.setka:klient", "6.0.0"), dep("ru.primer.proba:zhurnal", "1.1", "test"),
+                                     dep("ru.primer.baza:fajly", "1.4.0"), dep(excel, "5.4"),
+                                     dep("ru.primer.tablicy:cherty", "1.8", via=excel)),
+             "sklad": module("sklad", dep("ru.primer.baza:fajly", "1.6.0"))}
+    return lists(before, after, changed=("pom.xml", "kassa/pom.xml"), lines=(31, 2))
+
+
+class Languages(unittest.TestCase):
+    README = (("en", "README.md"), ("ru", "README.ru.md"))
+    CYRILLIC = re.compile(r"[а-яё]", re.I)
+
+    def setUp(self):
+        self.addCleanup(bot.speak, "ru")
+
+    def test_every_phrase_exists_in_both_languages(self):
+        for key, (english, russian) in bot.WORDS.items():
+            with self.subTest(key):
+                many_forms = isinstance(english, tuple)
+                self.assertEqual((len(english), len(russian)) if many_forms else (2, 3), (2, 3))
+                texts = [*english, *russian] if many_forms else [english, russian]
+                self.assertEqual(len({tuple(sorted(re.findall(r"\{\w*\}", t))) for t in texts}), 1, "разные подстановки")
+                self.assertTrue(all(texts))
+                self.assertNotRegex("".join(english), self.CYRILLIC)
+                self.assertRegex("".join(russian), self.CYRILLIC if key not in ("size", "two-commits") else ".")
+
+    def test_every_phrase_is_used(self):
+        code = (ROOT / "verdandi.py").read_text(encoding="utf-8")
+        logic = code[:code.index("WORDS = {")] + code[code.index("def main("):]
+        for key in bot.WORDS:
+            self.assertRegex(logic.replace('f"failed-{side}"', '"failed-before" "failed-after"'), f"[\"']{key}[\"']")
+
+    def test_count_forms(self):
+        for language, words in (("ru", {1: "1 библиотека", 3: "3 библиотеки", 5: "5 библиотек", 11: "11 библиотек",
+                                        12: "12 библиотек", 21: "21 библиотека", 104: "104 библиотеки"}),
+                                ("en", {1: "1 library", 2: "2 libraries", 21: "21 libraries"})):
+            bot.speak(language)
+            self.assertEqual({n: bot.count("libraries", n) for n in words}, words)
+
+    def test_readme_shows_what_the_bot_really_writes(self):
+        for language, file in self.README:
+            bot.speak(language)
+            quote = re.findall(r"(?:^> ?.*\n)+", (ROOT / file).read_text(encoding="utf-8"), re.M)
+            shown = next(q for q in quote if bot.say("title") in q)
+            shown = "\n".join(line.removeprefix(">").removeprefix(" ") for line in shown.splitlines())
+            body = text(sample())[1]
+            self.assertEqual(shown.strip(), body[len(bot.MARKER):body.index("<details>")].strip(), file)
+
+    def test_readmes_speak_of_the_same_settings(self):
+        settings = re.findall(r"^  ([a-z-]+):\n    description", (ROOT / "action.yml").read_text(encoding="utf-8"), re.M)
+        self.assertIn("language", settings)
+        for _, file in self.README:
+            page = (ROOT / file).read_text(encoding="utf-8")
+            self.assertEqual([x for x in settings if f"| `{x}` |" not in page], [], file)
+
+    def test_english_comment_has_no_russian(self):
+        """Всё, что бот умеет сказать, по-английски: ни одной русской буквы."""
+        bot.speak("en")
+        jackson = [dep("com.fasterxml.jackson.core:jackson-databind", "2.21.9"),
+                   dep("com.fasterxml.jackson.core:jackson-core", "2.18.6")]
+        side = {"a": module("a", dep("ru.lib:io", "1"), *jackson), "b": module("b", dep("ru.lib:io", "2"))}
+        mock_lib = "ru.lib:mock"
+        raws = [sample(), lists(side, side), lists({}, {}, ("timeout", "maven-failed")), lists({}, side),
+                lists({"a": module("a", dep(mock_lib, "1", "test"))}, {"a": module("a", dep(mock_lib, "1")), "b": module("b")}),
+                many(project({}, side, ("absent", "ok")), project(side, {}, ("ok", "absent"), "b/pom.xml"),
+                     project(side, side, pom="мой/pom.xml"), project({}, {}, ("absent", "absent"), "d/pom.xml"),
+                     project({}, {}, ("ok", "empty"), "e/pom.xml", True), changed=(), unchecked=["x/pom.xml"] * 9)]
+        bodies = "\n".join(bot.render(loaded(raw), "https://primer.test/1", "c" * 40)[1] for raw in raws)
+        self.assertNotRegex(bodies, self.CYRILLIC)
+        for words in ("### What actually changed", "**New version: 7 of 8 · added 2 · removed 0 · downgraded 1**",
+                      "Edit: 2 `pom.xml` files, +31 −2. Of the new versions: in the product — 6, tests only — 1.",
+                      "Same libraries: 3 before the edit and 3 after, versions match",
+                      "`ru.primer.platforma` (4 libraries) 4.1.0 → 4.2.0",
+                      "Could not list the libraries **before** the edit: Maven ran out of time", "From tests into the product",
+                      "Families out of step before this edit too: Jackson 2", "**Jackson 2** family is out of step",
+                      "**New project, libraries: 3**", "**Not checked:** `e/pom.xml`", "`x/pom.xml` — this `pom.xml` is not",
+                      "Edit: no `pom.xml` touched.",
+                      "(path with special characters)", "and its merge with commit `cccccccc` · [run](https://primer.test/1)"):
+            self.assertIn(words, bodies)
+
+    def test_default_is_english(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, clear=True), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            path = Path(folder, "lists.json")
+            path.write_text(json.dumps(sample()), encoding="utf-8")
+            for more in ((), ("--language", "ru")):
+                self.assertEqual(bot.main(["comment", "--data", str(path), *more]), 0)
+        english, russian = out.getvalue().split("### Что приехало")
+        self.assertIn("### What actually changed", english)
+        self.assertNotRegex(english, self.CYRILLIC)
+        self.assertIn("Сменили версию: 7 из 8", russian)
+
+
 class FakeGitHub:
     def __init__(self, comments=(), error=None):
         self.comments, self.error, self.calls = list(comments), error, []
@@ -597,7 +705,7 @@ class RealHttp(unittest.TestCase):
         with mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}):
             said = [bot.publish(api, 7, f"{bot.MARKER}\n{body}", True, "changes", Comment.LOGIN)
                     for body in ("первый", "второй", "второй")]
-        self.assertEqual(said, ["создан", "обновлён", "не изменился"])
+        self.assertEqual(said, ["log-created", "log-updated", "log-same"])
         self.assertEqual([c["body"] for c in Desk.store], [f"{bot.MARKER}\nвторой"])
 
 
@@ -647,8 +755,9 @@ class Collect(unittest.TestCase):
 
     def collect(self, *more):
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = bot.main(["collect", "--repo", str(self.repo), "--out", str(self.root / "out"), "--mvn", str(self.mvn), *more])
-        return code, out.getvalue(), bot.load(self.root / "out" / "spiski.json")
+            code = bot.main(["collect", "--repo", str(self.repo), "--out", str(self.root / "out"), "--mvn", str(self.mvn),
+                             "--language", "ru", *more])
+        return code, out.getvalue(), bot.load(self.root / "out" / "lists.json")
 
     def test_merge_is_compared_with_its_first_parent(self):
         self.git("checkout", "-qb", "pravka")

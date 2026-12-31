@@ -1,98 +1,81 @@
 # Verdandi
 
-Верданди — одна из трёх норн скандинавских мифов, рядом с Урд и Скульд. Её имя — от древнескандинавского *verða*,
-«становиться», и часто читается как «то, что происходит сейчас». Бот смотрит туда же: не каким проект был или будет,
-а что меняется в нём этим пул-реквестом.
+[По-русски](README.ru.md)
 
-Одна строка в `pom.xml` меняет десятки библиотек. Verdandi пишет в пул-реквест **одним комментарием**, какие библиотеки
-Maven на самом деле сменили версию, что добавилось, что ушло и где версия понизилась. Пул-реквест он не красит и ничего
-не правит.
+Verdandi is one of the three Norns of Norse myth, next to Urd and Skuld. Her name comes from the Old Norse *verða*, “to
+become”, and is often read as “that which is happening now”. The bot looks the same way: not at what a project was or will
+be, but at what this pull request changes in it.
 
-> ⚠️ **Прототип.** Выпусков нет. Первый запуск на живом пул-реквесте прошёл: списки построчно совпали с
-> `mvn dependency:tree`. Отвечаем раз в неделю.
+One line in `pom.xml` changes dozens of libraries. Verdandi tells the pull request, **in one comment**, which libraries
+Maven really moved to another version, what came in, what went away and where a version went down. It never turns the pull
+request red and never edits anything.
 
-## Как это выглядит
+> ⚠️ **Prototype.** There are no releases yet. The first run on a live pull request went well: the lists matched
+> `mvn dependency:tree` line by line. We answer once a week.
 
-Проект и библиотеки выдуманы, текст — настоящий вывод бота:
+## What it looks like
 
-> ### Что приехало
-> **Сменили версию: 7 из 8 · добавлено 2 · убрано 0 · понижено 1**
+The project and its libraries are made up, the text is what the bot really writes:
+
+> ### What actually changed
+> **New version: 7 of 8 · added 2 · removed 0 · downgraded 1**
 >
-> Правка: 2 файла `pom.xml`, +31 −2. Из сменивших версию: в продукт — 6, только тесты — 1.
+> Edit: 2 `pom.xml` files, +31 −2. Of the new versions: in the product — 6, tests only — 1.
 >
-> **Посмотреть глазами**
-> - ⬇️ Версия **понизилась**: `ru.primer.utka:proverki` 7.5.0 → 7.3.0 — через `ru.primer.tablicy:excel`
-> - 🔀 В модулях **разные версии**: `ru.primer.baza:fajly` — 1.4.0 в `kassa`; 1.6.0 в `sklad`
-> - ⚠️ Сменилось первое число версии (в продукт): `ru.primer.setka:klient` 5.2.1 → 6.0.0
-> - ➕ Добавлено: `ru.primer.tablicy:excel` 5.4, и с ней 1: `cherty` 1.8
+> **Worth a look**
+> - ⬇️ Version went **down**: `ru.primer.utka:proverki` 7.5.0 → 7.3.0 — via `ru.primer.tablicy:excel`
+> - 🔀 Modules use **different versions**: `ru.primer.baza:fajly` — 1.4.0 in `kassa`; 1.6.0 in `sklad`
+> - ⚠️ First version number changed (in the product): `ru.primer.setka:klient` 5.2.1 → 6.0.0
+> - ➕ Added: `ru.primer.tablicy:excel` 5.4, and 1 with it: `cherty` 1.8
 >
-> **Остальное в продукт:** `ru.primer.platforma` (4 библиотеки) 4.1.0 → 4.2.0
+> **The rest of the product:** `ru.primer.platforma` (4 libraries) 4.1.0 → 4.2.0
 
-Ниже, под спойлером, — полный список. Новый push обновляет тот же комментарий. Если библиотеки не изменились, бот
-молчит, а итог остаётся в сводке прогона.
+The full list is folded below it. A new push updates the same comment. If no library changed, the bot stays silent and the
+result stays in the run summary.
 
-## Как подключить
+## How to add it
 
-Положите [`primer/verdandi.yml`](primer/verdandi.yml) в `.github/workflows/`. В нём две задачи:
+Put [`primer/verdandi.yml`](primer/verdandi.yml) into `.github/workflows/`. It has two jobs:
 
-| задача | что делает | права |
+| job | what it does | permissions |
 |---|---|---|
-| `spiski` | запускает Maven на коде пул-реквеста и строит списки «до» и «после» | только чтение кода |
-| `kommentarij` | проверяет списки и пишет комментарий; кода проекта не видит | только `pull-requests: write` |
+| `lists` | runs Maven on the code of the pull request and lists the libraries before and after | read the code, nothing else |
+| `comment` | checks the lists and writes the comment; never sees the code of the project | `pull-requests: write`, nothing else |
 
-В двух строках `uses:` вместо нулей поставьте полный SHA коммита из основной ветки: выпусков пока нет. Секреты не нужны.
+In the two `uses:` lines replace the zeros with the full SHA of a commit from the main branch: there are no releases yet. No
+secrets are needed.
 
-Право `pull-requests: write` — это не только комментарии, но и метки. Если метка в вашем проекте что-то запускает,
-начните без этого права: пул-реквест не покраснеет, а итог останется в сводке прогона.
+`pull-requests: write` covers labels as well as comments. If a label starts something in your project, begin without this
+permission: the pull request will not turn red, and the result will stay in the run summary.
 
-| настройка | по умолчанию | зачем |
+| setting | default | what it is for |
 |---|---|---|
-| `mode` | — | `collect` в первой задаче, `comment` во второй |
-| `comment-when` | `changes` | `always` — писать и тогда, когда библиотеки не изменились |
-| `pom` | `pom.xml` | корневой `pom.xml`; если отдельных сборок несколько — список, по одному пути в строке |
-| `maven` | `mvn` | чем запускать; если в проекте есть обёртка — `./mvnw`, тогда Maven на раннере не нужен |
-| `base` | `HEAD^1` | с чем сравнивать; у пул-реквеста это основная ветка в момент слияния |
-| `timeout` | `600` | сколько секунд ждать одно дерево |
-| `github-token` | токен прогона | чем писать комментарий; менять незачем |
+| `mode` | — | `collect` in the first job, `comment` in the second |
+| `language` | `en` | `en` or `ru`: the comment and the messages in the log. Set the same in both jobs |
+| `comment-when` | `changes` | `always` — write even when no library changed |
+| `pom` | `pom.xml` | the root `pom.xml`; if there are several separate builds, a list with one path per line |
+| `maven` | `mvn` | how to run it; if the project has a wrapper, `./mvnw`, and then the runner needs no Maven |
+| `base` | `HEAD^1` | what to compare with; for a pull request it is the main branch at the moment of the merge |
+| `timeout` | `600` | how many seconds to wait for one tree |
+| `github-token` | the token of the run | what to write the comment with; no reason to change it |
 
-Убрать бота — удалить этот один файл.
+To remove the bot, delete that one file.
 
-## Почему две задачи
+## Why two jobs
 
-Maven исполняет код из пул-реквеста: расширения сборки и настройки из `.mvn/`. Поэтому задача, где он работает, ничего
-не может испортить: токен у неё только на чтение. Право писать есть у второй, а она кода не видит.
+Maven executes code from the pull request: build extensions and settings from `.mvn/`. So the job where it runs cannot spoil
+anything: its token is read-only. The second job may write, but it never sees the code.
 
-Файл между ними считается чужим. Вторая задача проверяет каждое поле и сама собирает текст: имя библиотеки со ссылкой,
-разметкой или `@упоминанием` она не примет и остановится. Номер пул-реквеста берётся из события, а не из файла. Чужие
-комментарии бот не трогает, даже если в них вписана его метка.
+The file between them is treated as hostile. The second job checks every field and builds the text itself: it refuses a library
+name with a link, markup or an `@mention` in it, and stops. The number of the pull request comes from the event, not from the
+file. The bot never touches other people's comments, even if they carry its mark.
 
-`pull_request_target` не нужен. В пул-реквесте из форка у токена нет права писать, поэтому итог остаётся в сводке
-прогона. Dependabot получает токен на чтение по умолчанию; права, указанные у задачи, это меняют.
+`pull_request_target` is not needed. In a pull request from a fork the token has no right to write, so the result stays in the
+run summary. Dependabot gets a read-only token by default; the permissions set on the job change that.
 
-## Чего бот не видит
+## Several builds in one repository
 
-- **Плагины Maven, обработчики аннотаций, версии Node.** Он смотрит только на зависимости.
-- **Уязвимости и лицензии.** Для них есть проверка зависимостей GitHub, Trivy, OSV.
-- **`pom.xml` вне сборки из корня, у которого сменился только родитель.** Сам файл правка не тронула, и бот о нём не
-  знает. Назовите его в `pom` — будет проверен всегда.
-- **Разнобой в семье, которой нет в его списке.** Список — в разделе «Семьи вразнобой».
-- **Замену одной библиотеки другой.** Переименованный стартер — это «убрано» и «добавлено».
-- **Запреты Enforcer.** Дерево строится без них; запрещённую библиотеку бот покажет, а красной сборку сделает Enforcer.
-- **Npm, Gradle.** Пока только Maven.
-
-Ещё несколько оговорок:
-
-- «Через кого» — один путь, который выбрал Maven. Их может быть больше.
-- «В продукт» — области `compile` и `runtime`, кроме `optional`. Что лежит в готовом jar, бот не проверял.
-- Версии-даты вроде `20261213` не считаются скачком первого числа.
-- Порядок версий — как у Maven, кроме редкого случая: `1.0-1` и `1.0.1` для бота равны.
-- Если правку `pom.xml` из пул-реквеста убрали совсем, GitHub не запустит бота и старый комментарий останется. Под ним
-  написано, какие коммиты сравнивали.
-- Закрытое хранилище Maven потребует своих настроек в первой задаче. Это не проверено.
-
-## Несколько сборок в одном репозитории
-
-Назовите их корневые файлы в первой задаче:
+Name their root files in the first job:
 
 ```yaml
         with:
@@ -102,65 +85,91 @@ Maven исполняет код из пул-реквеста: расширени
             tools/pom.xml
 ```
 
-Комментарий останется один: у каждого проекта в нём своя часть, а те, где библиотеки те же, — одной строкой.
+There is still one comment: each project has its own part in it, and those with the same libraries share one line.
 
-Если правка тронула `pom.xml` вне названных сборок, бот проверит его сам, отдельным проектом. Таких — не больше пяти за
-запуск и не больше пяти минут на всех; остальные и те, что сами по себе не строятся (шаблоны, образцы для тестов), он
-назовёт: «не проверено». Каждый проект — ещё два дерева. Проектов много — поднимите `timeout-minutes` первой задачи.
+If the pull request touches a `pom.xml` outside the builds you named, the bot checks it by itself, as a separate project. No more
+than five of them per run, and no more than five minutes for all; the rest, and those that do not build on their own (templates,
+test samples), are listed as “not checked”. Every project costs two more trees. If there are many, raise `timeout-minutes` of
+the first job.
 
-## Семьи вразнобой
+## Families out of step
 
-Семья — библиотеки, которые выходят вместе, под одним номером, и перечислены в общем BOM. Половина Jackson 2.21, половина
-2.18 — это сборка, которую её авторы не проверяли; в самом `pom.xml` такого не видно. Бот называет семью, линии версий и
-модули. Разнобой появился или изменился этой правкой — строка на виду; был и раньше — под спойлером и в сводке прогона,
-а отдельного комментария ради него не будет.
+A family is a set of libraries that are released together, under one number, and listed in one BOM. Half of Jackson at 2.21 and
+half at 2.18 is a build its authors never tested, and `pom.xml` itself does not show it. The bot names the family, the release
+lines and the modules. If this edit created or changed the mix, the line is in plain sight; if it was there before, it is folded
+in the comment and in the run summary, and the bot does not write a comment just for it.
 
-Бот знает двадцать семей: Jackson 2 и 3, Spring Framework, Boot и Security, JUnit, Netty, Tomcat, Jetty, Log4j, SLF4J,
-Logback, Hibernate ORM, Micrometer, gRPC, Protobuf, Kotlin, Groovy, AWS SDK, Testcontainers. О других он молчит. Догадываться
-по одинаковой группе нельзя: у `commons-lang3` и `commons-text` группа одна, а номера у каждой свои.
+The bot knows twenty families: Jackson 2 and 3, Spring Framework, Boot and Security, JUnit, Netty, Tomcat, Jetty, Log4j, SLF4J,
+Logback, Hibernate ORM, Micrometer, gRPC, Protobuf, Kotlin, Groovy, AWS SDK, Testcontainers. It says nothing about others. The
+same group is not enough to guess by: `commons-lang3` and `commons-text` share a group, and each has its own numbers.
 
-Что бот считает нормой:
+What the bot takes for normal:
 
-- **Jackson 2 рядом с Jackson 3.** Это две семьи: группы `com.fasterxml.jackson` и `tools.jackson`.
-- **`jackson-annotations` 2.x новее остальных.** Аннотации у них общие, и третий тянет их вперёд. Старше остальных — уже нет.
-- **Разное третье число**: `spring-core` 6.2.1 и `spring-web` 6.2.5. Сверяются два первых числа. У Netty, Tomcat и Jetty — три:
-  второе у них не меняется годами.
-- **JUnit 5**: Jupiter 5.12 и Platform 1.12 — одна линия.
-- **Соседи по группе со своим номером**: `netty-tcnative`, `micrometer-tracing`, `spring-security-oauth2-authorization-server`.
-- **Разные линии в разных модулях**: classpath у каждого модуля свой.
+- **Jackson 2 next to Jackson 3.** These are two families: groups `com.fasterxml.jackson` and `tools.jackson`.
+- **`jackson-annotations` 2.x newer than the rest.** Both share the annotations, and Jackson 3 pulls them forward. Older than the
+  rest is not normal.
+- **A different third number**: `spring-core` 6.2.1 and `spring-web` 6.2.5. The first two numbers are compared. For Netty, Tomcat
+  and Jetty it is three: their second number stands still for years.
+- **JUnit 5**: Jupiter 5.12 and Platform 1.12 are one line.
+- **Neighbours in the group with numbers of their own**: `netty-tcnative`, `micrometer-tracing`,
+  `spring-security-oauth2-authorization-server`.
+- **Different lines in different modules**: each module has its own classpath.
 
-Список сверен с BOM из Maven Central: `spring-boot-dependencies` трёх веток, 3.2, 3.5 и 4.2, и BOM самих семей. Копия
-лежит в [`testy/bom.json`](testy/bom.json), и тест требует, чтобы ни на одном из них тревоги не было. Рядом,
-в [`testy/derevya.json`](testy/derevya.json), — деревья, которые построил сам Maven: обычные проекты и нарочно смешанные.
+The table is checked against BOMs from Maven Central: `spring-boot-dependencies` of three branches, 3.2, 3.5 and 4.2, and the
+families' own BOMs. A copy is in [`testy/bom.json`](testy/bom.json), and a test requires that none of them raises an alarm. Next to it,
+[`testy/derevya.json`](testy/derevya.json) holds trees built by Maven itself: ordinary projects and deliberately mixed ones.
 
-## Сколько это стоит
+## What the bot does not see
 
-На маленьком своём примере — корень и два модуля, 82 библиотеки — оба дерева строятся меньше чем за минуту, если
-библиотеки уже скачаны. С пустым складом дольше: Maven качает `pom.xml` каждой библиотеки. Исходники не собираются, тесты не
-запускаются.
+- **Maven plugins, annotation processors, Node versions.** It looks at dependencies only.
+- **Vulnerabilities and licences.** There are GitHub dependency review, Trivy and OSV for that.
+- **A `pom.xml` outside the root build whose parent alone changed.** The edit did not touch the file itself, so the bot does not
+  know about it. Name it in `pom`, and it will always be checked.
+- **A mix in a family it does not know.** The list is in “Families out of step”.
+- **One library replaced by another.** A renamed starter is a “removed” and an “added”.
+- **Enforcer bans.** The tree is built without them; the bot will show a banned library, and Enforcer will turn the build red.
+- **Npm, Gradle.** Maven only, for now.
 
-В закрытом репозитории GitHub считает минуты: каждая задача — не меньше одной, значит, запуск бота — не меньше двух.
+A few more notes:
 
-## Запуск у себя
+- “Via” is the one path Maven picked. There may be more.
+- “In the product” means scopes `compile` and `runtime`, except `optional`. The bot did not look inside the finished jar.
+- Date versions such as `20261213` do not count as a jump of the first number.
+- Versions are ordered as in Maven, except for one rare case: `1.0-1` and `1.0.1` are equal to the bot.
+- If the `pom.xml` edit is dropped from the pull request altogether, GitHub does not start the bot and the old comment stays. It
+  says which commits were compared.
+- A private Maven repository needs its own settings in the first job. This has not been tested.
+
+## What it costs
+
+On a small example of our own — a root and two modules, 82 libraries — both trees take less than a minute if the libraries are
+already downloaded. With an empty cache it takes longer: Maven downloads the `pom.xml` of every library. Sources are not compiled
+and tests are not run.
+
+In a private repository GitHub counts minutes: every job is at least one, so a run of the bot is at least two.
+
+## Running it yourself
 
 ```bash
-python3 verdandi.py collect --repo ../moj-proekt --base main --out /tmp/spiski
-python3 verdandi.py comment --data /tmp/spiski/spiski.json
+python3 verdandi.py collect --repo ../my-project --base main --out /tmp/lists
+python3 verdandi.py comment --data /tmp/lists/lists.json
 ```
 
-Сравниваются коммиты, а не рабочая папка: незаписанные правки бот не увидит.
+It compares commits, not the working folder: the bot does not see uncommitted edits.
 
-Тесты: `python3 -m unittest discover -s testy`. Maven и сеть им не нужны. На каждый пул-реквест они идут сами, вместе с
-линтером, — [`proverki.yml`](.github/workflows/proverki.yml).
+Tests: `python3 -m unittest discover -s testy`. They need neither Maven nor the network. They run on every pull request, together
+with the linter: [`proverki.yml`](.github/workflows/proverki.yml).
 
-## Почему Python
+The code comments and tests are in Russian. Everything the bot says is in one table, `WORDS`, in both languages.
 
-Он уже стоит на машинах GitHub, а всё нужное есть в стандартной библиотеке. Ставить и собирать нечего: один файл, его
-можно прочитать целиком перед подключением. На Java пришлось бы нести разбор JSON, на Node — следить за версией среды
-в `action.yml`. На своей машине нужны Python (проверено на 3.11–3.13), Git, Java и Maven.
+## Why Python
 
-## Безопасность и лицензия
+It is already on GitHub's machines, and the standard library has everything needed. Nothing to install or build: one file, which
+you can read in full before adding it. Java would have to bring a JSON parser along, and Node would mean keeping up with the
+runtime version in `action.yml`. On your own machine you need Python (checked on 3.11–3.13), Git, Java and Maven.
 
-Об уязвимости — только закрыто: [SECURITY.md](SECURITY.md).
+## Security and licence
 
-Лицензия — Apache 2.0, текст — в [LICENSE](LICENSE).
+Report a vulnerability in private only: [SECURITY.md](SECURITY.md).
+
+The licence is Apache 2.0, the text is in [LICENSE](LICENSE).

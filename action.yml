@@ -1,31 +1,34 @@
 name: Verdandi
-description: Пишет в PR одним комментарием, какие библиотеки Maven на самом деле сменили версию
+description: Tells a pull request, in one comment, which Maven libraries actually changed version
 inputs:
   mode:
-    description: collect — построить списки (первая задача), comment — написать комментарий (вторая)
+    description: collect — list the libraries (first job), comment — write the comment (second job)
     required: true
   base:
-    description: С чем сравнивать. У PR это первый родитель слияния, поэтому checkout нужен с fetch-depth 2
+    description: What to compare with. For a pull request it is the first parent of the merge, so checkout needs fetch-depth 2
     default: HEAD^1
   pom:
-    description: Корневой pom.xml; несколько отдельных сборок — списком, по одному пути в строке
+    description: Root pom.xml; for several separate builds, a list with one path per line
     default: pom.xml
   maven:
-    description: Чем запускать Maven
+    description: How to run Maven
     default: mvn
   timeout:
-    description: Сколько секунд ждать одно дерево
+    description: How many seconds to wait for one dependency tree
     default: "600"
   comment-when:
-    description: changes — писать, когда есть о чём; always — и когда библиотеки не изменились
+    description: changes — write when there is something to say; always — even when no library changed
     default: changes
+  language:
+    description: Language of the comment and of the log, en or ru
+    default: en
   github-token:
-    description: Токен для комментария, нужен только во второй задаче
+    description: Token for the comment, needed only in the second job
     default: ${{ github.token }}
 runs:
   using: composite
   steps:
-    - name: Построить списки до и после
+    - name: List the libraries before and after
       if: inputs.mode == 'collect'
       shell: bash
       env:
@@ -33,30 +36,32 @@ runs:
         POM: ${{ inputs.pom }}
         MAVEN: ${{ inputs.maven }}
         TIMEOUT: ${{ inputs.timeout }}
+        SPEAK: ${{ inputs.language }}
       run: >-
         python3 -I "$GITHUB_ACTION_PATH/verdandi.py" collect --repo "$GITHUB_WORKSPACE"
-        --base "$BASE" --pom "$POM" --mvn "$MAVEN" --timeout "$TIMEOUT" --out "$RUNNER_TEMP/verdandi"
-    - name: Передать списки второй задаче
+        --base "$BASE" --pom "$POM" --mvn "$MAVEN" --timeout "$TIMEOUT" --language "$SPEAK" --out "$RUNNER_TEMP/verdandi"
+    - name: Hand the lists to the second job
       if: inputs.mode == 'collect'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: verdandi
-        path: ${{ runner.temp }}/verdandi/spiski.json
+        path: ${{ runner.temp }}/verdandi/lists.json
         retention-days: 7
         if-no-files-found: error
         overwrite: true
-    - name: Взять списки
+    - name: Take the lists
       if: inputs.mode == 'comment'
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: verdandi
         path: ${{ runner.temp }}/verdandi
-    - name: Написать комментарий
+    - name: Write the comment
       if: inputs.mode == 'comment'
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         WHEN: ${{ inputs.comment-when }}
+        SPEAK: ${{ inputs.language }}
       run: >-
         python3 -I "$GITHUB_ACTION_PATH/verdandi.py" comment
-        --data "$RUNNER_TEMP/verdandi/spiski.json" --when "$WHEN"
+        --data "$RUNNER_TEMP/verdandi/lists.json" --when "$WHEN" --language "$SPEAK"
