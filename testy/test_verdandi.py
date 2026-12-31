@@ -202,6 +202,124 @@ class ManyModules(unittest.TestCase):
         self.assertNotIn("`app/pom.xml`", body)
 
 
+class Families(unittest.TestCase):
+    """bom.json — настоящие BOM из Maven Central, 31.12.2026: группа → версия → библиотеки, импорты раскрыты.
+
+    То же самое покажет `mvn help:effective-pom` для проекта, где BOM подключён.
+    """
+    BOMS = json.loads(Path(__file__).with_name("bom.json").read_text(encoding="utf-8"))
+    BOOT = "org.springframework.boot:spring-boot-dependencies:"
+
+    def deps(self, found_by_group):
+        return [dep(f"{group}:{artifact}", version) for group, found in found_by_group.items()
+                for version, names in found.items() for artifact in names.split()]
+
+    def mixed(self, *deps):
+        raw = lists({}, {".": module("app", *deps)})
+        return bot.mixed_families(loaded(raw)["sides"]["after"]["modules"])
+
+    def jackson(self, new="2.21.9", old="2.18.6"):
+        return [dep("com.fasterxml.jackson.core:jackson-databind", new), dep("com.fasterxml.jackson.core:jackson-core", old),
+                dep("com.fasterxml.jackson.datatype:jackson-datatype-jsr310", old)]
+
+    def test_real_boms_give_no_alarm(self):
+        for bom in self.BOMS:
+            with self.subTest(bom):
+                self.assertEqual(self.mixed(*self.deps(self.BOMS[bom])), {})
+
+    def test_real_trees(self):
+        """derevya.json — то, что построил сам Maven: четыре обычных проекта и три, где версии нарочно смешаны."""
+        trees = json.loads(Path(__file__).with_name("derevya.json").read_text(encoding="utf-8"))
+        wrong = {"raznoboj-jackson": {"Jackson 2"}, "raznoboj-netty": {"Netty"},
+                 "raznoboj-spring-junit": {"JUnit", "Spring Framework"}}
+        for title, tree in trees.items():
+            with self.subTest(title):
+                self.assertEqual(set(self.mixed(*self.deps(tree))), wrong.get(title, set()))
+        self.assertLess(wrong.keys(), trees.keys())
+
+    def test_every_family_is_checked_against_a_real_bom(self):
+        for title, *_ in bot.FAMILIES:
+            most = max(sum((bot.family(d[0], d[1]) or ("",))[0] == title for d in self.deps(self.BOMS[bom])) for bom in self.BOMS)
+            self.assertGreater(most, 1, title)
+
+    def test_one_straggler_from_an_older_bom_is_noticed(self):
+        """По одной отставшей библиотеке из Boot 3.2 среди остальных из Boot 4.2: тревога в каждой семье, где линия сменилась."""
+        old, new = ({}, {})
+        for side, version in ((old, "3.2.9"), (new, "4.2.1")):
+            for d in self.deps(self.BOMS[self.BOOT + version]):
+                if known := bot.family(d[0], d[1]):
+                    side.setdefault(known, []).append(d)
+        both = old.keys() & new.keys()
+        mix = [d for known in both for d in (old[known][0], *(d for d in new[known] if d[:2] != old[known][0][:2]))]
+        moved = {k[0] for k in both if bot.release_line(*k, old[k][0][4]) != bot.release_line(*k, new[k][0][4])}
+        self.assertEqual(set(self.mixed(*mix)), moved)
+        self.assertGreater(len(moved), 12)
+
+    def test_two_first_numbers_side_by_side_are_normal(self):
+        """Jackson 3 живёт в другой группе и берёт аннотации у второго."""
+        third = [dep("tools.jackson.core:jackson-databind", "3.3.1"), dep("tools.jackson.core:jackson-core", "3.3.1")]
+        notes = "com.fasterxml.jackson.core:jackson-annotations"
+        self.assertEqual(self.mixed(*third, dep(notes, "2.23")), {})
+        second = [dep("com.fasterxml.jackson.core:jackson-databind", "2.21.9"),
+                  dep("com.fasterxml.jackson.core:jackson-core", "2.21.9")]
+        self.assertEqual(self.mixed(*third, *second, dep(notes, "2.23")), {})      # аннотации подтянул третий
+        self.assertEqual(self.mixed(*second, dep(notes, "2.21")), {})              # у аннотаций нет третьего числа
+        self.assertEqual(set(self.mixed(*second, dep(notes, "2.18.6"))), {"Jackson 2"})  # а старые — уже беда
+
+    def test_junit_five_has_two_numberings(self):
+        def junit(platform):
+            return self.mixed(dep("org.junit.jupiter:junit-jupiter-api", "5.12.2", "test"),
+                              dep("org.junit.platform:junit-platform-launcher", platform, "test"))
+        self.assertEqual(junit("1.12.2"), {})
+        self.assertEqual(set(junit("1.10.3")), {"JUnit"})
+
+    def test_neighbours_with_their_own_numbers_are_not_a_family(self):
+        for left, right in ((dep("org.apache.commons:commons-lang3", "3.17.0"), dep("org.apache.commons:commons-text", "1.13.0")),
+                            (dep("io.netty:netty-common", "4.1.135"), dep("io.netty:netty-tcnative-classes", "2.0.77")),
+                            (dep("org.jetbrains.kotlin:kotlin-stdlib", "1.9.25"),
+                             dep("org.jetbrains.kotlin:kotlin-stdlib-jdk8", "1.8.21"))):
+            self.assertEqual(self.mixed(left, right), {})
+
+    def test_third_number_matters_only_where_the_second_stands_still(self):
+        spring = [dep("org.springframework:spring-core", "6.2.1"), dep("org.springframework:spring-web", "6.2.5")]
+        netty = [dep("io.netty:netty-common", "4.1.100.Final"), dep("io.netty:netty-handler", "4.1.135.Final")]
+        self.assertEqual(set(self.mixed(*spring, *netty)), {"Netty"})
+
+    def test_different_modules_do_not_argue(self):
+        side = {"a": module("a", dep("org.slf4j:slf4j-api", "1.7.36")),
+                "b": module("b", dep("org.slf4j:jcl-over-slf4j", "2.0.17"))}
+        self.assertEqual(bot.mixed_families(loaded(lists({}, side))["sides"]["after"]["modules"]), {})
+
+    def test_new_split_is_loud(self):
+        news, body = text(lists({"app": module("app", *self.jackson(new="2.18.6"))}, {"app": module("app", *self.jackson())}))
+        self.assertTrue(news)
+        self.assertIn("🧩 Семья **Jackson 2** вразнобой: 2.21.9 — `jackson-databind`; "
+                      "2.18.6 — `jackson-core`, `jackson-datatype-jsr310` (в `app`)", body)
+
+    def test_old_split_is_shown_but_does_not_call(self):
+        side = {".": module("app", *self.jackson())}
+        news, body = text(lists(side, copy.deepcopy(side)))
+        self.assertFalse(news)
+        self.assertIn("Семья вразнобой — было и до этой правки: Jackson 2", body)
+
+    def test_half_repaired_split_is_loud_again(self):
+        news, body = text(lists({".": module("app", *self.jackson())}, {".": module("app", *self.jackson(new="2.23.1"))}))
+        self.assertTrue(news)
+        self.assertIn("Семья **Jackson 2** всё ещё вразнобой: 2.23.1 — `jackson-databind`; 2.18.6", body)
+
+    def test_module_becomes_mixed_though_no_version_changed(self):
+        databind, core, _ = self.jackson()
+        both = {"api": module("api", databind), "db": module("db", core)}
+        news, body = text(lists(both, {**both, "api": module("api", databind, core)}))
+        self.assertTrue(news)
+        self.assertIn("Сменили версию: 0 из 2", body)
+        self.assertIn("Семья **Jackson 2** вразнобой: 2.21.9 — `jackson-databind`; 2.18.6 — `jackson-core` (в `api`)", body)
+
+    def test_repaired_split_is_gone(self):
+        _, body = text(lists({".": module("app", *self.jackson())}, {".": module("app", *self.jackson(old="2.21.9"))}))
+        self.assertNotIn("вразнобой", body)
+
+
 class BadSamples(unittest.TestCase):
     """Файл списков собран рядом с кодом PR, поэтому в нём может лежать что угодно."""
 
