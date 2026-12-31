@@ -14,6 +14,7 @@ JSON из первой половины — чужие данные: PR мог �
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import posixpath
@@ -767,8 +768,8 @@ def comment(args, env=os.environ, api_class=GitHub):
     except urllib.error.HTTPError as error:
         # Чужой PR из-за бота красным не делаем: итог уже в сводке.
         print(say("log-refused", code=error.code) + (say("log-rights") if error.code in (403, 404) else ""))
-    except urllib.error.URLError as error:
-        print(say("log-offline", error=type(error.reason).__name__))
+    except (OSError, http.client.HTTPException, ValueError) as error:  # нет связи, обрыв, вместо JSON — страница ошибки
+        print(say("log-offline", error=type(getattr(error, "reason", error)).__name__))
     return 0
 
 
@@ -865,8 +866,8 @@ WORDS = {
     "log-refused": ("::warning::GitHub answered {code}, no comment, the result is in the run summary.",
                     "::warning::GitHub ответил {code}, комментария нет, итог — в сводке прогона."),
     "log-rights": (" Check the pull-requests: write permission.", " Проверьте право pull-requests: write."),
-    "log-offline": ("::warning::GitHub is unreachable ({error}), the result is in the run summary.",
-                    "::warning::GitHub недоступен ({error}), итог — в сводке прогона."),
+    "log-offline": ("::warning::GitHub did not answer properly ({error}), the result is in the run summary.",
+                    "::warning::GitHub не ответил как надо ({error}), итог — в сводке прогона."),
     # отказы
     "bad-file": ("::error::Lists rejected: {why}", "::error::Списки не приняты: {why}"),
     "bad-value": ("unexpected value: {what}", "недопустимое значение: {what}"),

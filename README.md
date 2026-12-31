@@ -70,8 +70,10 @@ The file between them is treated as hostile. The second job checks every field a
 name with a link, markup or an `@mention` in it, and stops. The number of the pull request comes from the event, not from the
 file. The bot never touches other people's comments, even if they carry its mark.
 
-`pull_request_target` is not needed. In a pull request from a fork the token has no right to write, so the result stays in the
-run summary. Dependabot gets a read-only token by default; the permissions set on the job change that.
+`pull_request_target` is not needed. In a pull request from a fork the token has no right to write: the bot sees that from the
+event, does not call GitHub, and the result stays in the run summary. Dependabot gets a read-only token by default; the
+permissions set on the job change that. If GitHub refuses or does not answer, the check is still green: a warning in the log, the
+result in the summary. The second job does turn red if the file with the lists is not what the first job writes.
 
 ## Several builds in one repository
 

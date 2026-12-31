@@ -709,6 +709,99 @@ class RealHttp(unittest.TestCase):
         self.assertEqual([c["body"] for c in Desk.store], [f"{bot.MARKER}\nвторой"])
 
 
+def command(mode):
+    """Команда задачи — та самая строка из action.yml, которую запустит раннер."""
+    found = re.findall(r"run: >-\n((?: {8}.*\n)+)", (ROOT / "action.yml").read_text(encoding="utf-8"))
+    return next(" ".join(block.split()) for block in found if f'verdandi.py" {mode}' in block)
+
+
+class Refusal(http.server.BaseHTTPRequestHandler):
+    """GitHub, который не даёт писать: ответы — как у настоящего."""
+    calls: ClassVar[list] = []
+    mode = ""
+
+    def answer(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.calls.append(self.command)
+        if self.mode == "оборвать":
+            self.connection.close()
+            return
+        code, body = 200, "[]"
+        if self.mode == "не JSON":
+            body = "<html>Unicorn!</html>"
+        elif self.mode == "нельзя ничего" or self.command != "GET":
+            code, body = 403, json.dumps({"message": "Resource not accessible by integration", "status": "403"})
+        self.send_response(code)
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+    do_GET = do_POST = do_PATCH = answer
+
+    def log_message(self, *args):
+        pass
+
+
+class NoRights(unittest.TestCase):
+    """Форк и токен без права писать: проверка зелёная, итог — в сводке прогона."""
+
+    def setUp(self):
+        Refusal.calls.clear()
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Refusal)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def job(self, mode="", head_repo="komanda/primer", language="ru"):
+        """Вторая задача целиком: событие, переменные раннера и команда из action.yml."""
+        Refusal.mode = mode
+        with tempfile.TemporaryDirectory() as folder:
+            temp = Path(folder)
+            (temp / "verdandi").mkdir()
+            (temp / "verdandi" / "lists.json").write_text(json.dumps(sample()), encoding="utf-8")
+            repo = {"full_name": head_repo, "fork": head_repo != "komanda/primer"} if head_repo else None
+            event = {"action": "opened", "number": 7, "repository": {"full_name": "komanda/primer"},
+                     "pull_request": {"number": 7, "head": {"ref": "main", "sha": "c" * 40, "repo": repo}}}
+            (temp / "event.json").write_text(json.dumps(event), encoding="utf-8")
+            env = {"PATH": os.environ["PATH"], "GITHUB_ACTION_PATH": str(ROOT), "RUNNER_TEMP": folder, "WHEN": "changes",
+                   "SPEAK": language, "GITHUB_TOKEN": "t", "GITHUB_EVENT_PATH": str(temp / "event.json"),
+                   "GITHUB_REPOSITORY": "komanda/primer", "GITHUB_STEP_SUMMARY": str(temp / "summary.md"),
+                   "GITHUB_SERVER_URL": "https://primer.test", "GITHUB_RUN_ID": "5", "NO_PROXY": "127.0.0.1",
+                   "GITHUB_API_URL": f"http://127.0.0.1:{self.server.server_port}", "PYTHONIOENCODING": "utf-8"}
+            done = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", command("comment")], env=env, capture_output=True,
+                                  text=True, check=False, encoding="utf-8")
+            self.assertNotIn("Traceback", done.stderr)
+            return done.returncode, done.stdout, (temp / "summary.md").read_text(encoding="utf-8")
+
+    def test_fork(self):
+        # чужой репозиторий, репозиторий-тёзка у другого хозяина и форк, который уже удалили
+        for head_repo in ("chuzhoj/primer", "chuzhoj/primer-2", None):
+            code, out, summary = self.job(head_repo=head_repo)
+            self.assertEqual((code, Refusal.calls), (0, []), head_repo)  # в GitHub даже не стучимся
+            self.assertIn("::notice::PR из форка", out)
+            self.assertIn("Сменили версию: 7 из 8", summary)
+            self.assertIn("его слияние с коммитом `cccccccc`", summary)
+
+    def test_read_only_token(self):
+        for mode, calls in (("", ["GET", "POST"]), ("нельзя ничего", ["GET"])):  # открытый репозиторий, закрытый
+            Refusal.calls.clear()
+            code, out, summary = self.job(mode)
+            self.assertEqual((code, Refusal.calls), (0, calls))
+            self.assertIn("::warning::GitHub ответил 403, комментария нет", out)
+            self.assertIn("pull-requests: write", out)
+            self.assertIn("Сменили версию: 7 из 8", summary)
+
+    def test_github_in_trouble_is_not_our_red(self):
+        for mode, words in (("не JSON", "JSONDecodeError"), ("оборвать", "RemoteDisconnected")):  # раньше красило
+            code, out, summary = self.job(mode)
+            self.assertEqual(code, 0, mode)
+            self.assertIn(f"::warning::GitHub не ответил как надо ({words})", out)
+            self.assertIn("Сменили версию: 7 из 8", summary)
+
+    def test_same_words_in_english(self):
+        self.assertIn("::warning::GitHub answered 403, no comment", self.job(language="en")[1])
+        self.assertIn("::notice::Pull request from a fork", self.job(head_repo="chuzhoj/primer", language="en")[1])
+
+
 FAKE_MVN = r'''#!/usr/bin/env python3
 """Вместо Maven: читает список из deps.json рядом с pom.xml и кладёт дерево туда же, куда положил бы плагин."""
 import json, os, sys
@@ -805,6 +898,19 @@ class Collect(unittest.TestCase):
         for value in ("../chuzhoe/pom.xml", "/etc/pom.xml", "a/../../pom.xml", " , "):
             with self.assertRaisesRegex(SystemExit, "^pom: "):  # наш отказ, а не случайная ошибка git
                 self.collect("--pom", value)
+
+    def test_first_job_as_the_runner_starts_it(self):
+        self.save({"app/pom.xml": "<b/>\n", "app/deps.json": '{"a": "2.0"}'})
+        temp = self.root / "папка с пробелом"
+        temp.mkdir()
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.root), "GITHUB_ACTION_PATH": str(ROOT), "RUNNER_TEMP": str(temp),
+               "GITHUB_WORKSPACE": str(self.repo), "BASE": "HEAD^1", "POM": "pom.xml\ntools/pom.xml\n", "MAVEN": str(self.mvn),
+               "TIMEOUT": "60", "SPEAK": "en", "PYTHONIOENCODING": "utf-8"}
+        done = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", command("collect")], env=env, capture_output=True, text=True,
+                              check=False, encoding="utf-8")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("tools/pom.xml, after: ok, modules: 1", done.stdout)
+        self.assertEqual(len(bot.load(temp / "verdandi" / "lists.json")["projects"]), 2)
 
     def test_broken_main_build_does_not_stop_the_others(self):
         self.save({"LOMAETSYA": "", "app/pom.xml": "<b/>\n"})
