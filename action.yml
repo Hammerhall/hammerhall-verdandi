@@ -8,7 +8,7 @@ inputs:
     description: С чем сравнивать. У PR это первый родитель слияния, поэтому checkout нужен с fetch-depth 2
     default: HEAD^1
   pom:
-    description: Корневой pom.xml
+    description: Корневой pom.xml; несколько отдельных сборок — списком, по одному пути в строке
     default: pom.xml
   maven:
     description: Чем запускать Maven
