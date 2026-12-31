@@ -233,6 +233,76 @@ def step(before, after):
     return "major" if first[0] != first[1] and max(first) < 1900 else "up"
 
 
+# ---------------------------------------------------------------- семьи
+
+# Семья — библиотеки, которые выходят вместе, под одним номером, и перечислены в общем BOM. Строка таблицы: имя, сколько
+# первых чисел версии должны совпасть, «группа:имя» участника. Кто живёт в той же группе, но нумеруется сам
+# (netty-tcnative, micrometer-tracing), в семью не входит. Таблица сверена с настоящими BOM — testy/bom.json.
+FAMILIES = [(title, depth, re.compile(member)) for title, depth, member in (
+    ("Jackson 2", 2, r"com\.fasterxml\.jackson(\.\w+)*:.+"),
+    ("Jackson 3", 2, r"tools\.jackson(\.\w+)*:.+"),
+    ("Spring Framework", 2, r"org\.springframework:spring-.+"),
+    ("Spring Boot", 2, r"org\.springframework\.boot:.+"),
+    ("Spring Security", 2, r"org\.springframework\.security:spring-security-(?!oauth2-authorization-server|rsa|jwt).+"),
+    ("JUnit", 2, r"org\.junit\.(jupiter|platform|vintage):.+"),
+    ("Netty", 3, r"io\.netty:(?!netty-tcnative).+"),  # второе число у Netty, Tomcat и Jetty не меняется годами
+    ("Tomcat", 3, r"org\.apache\.tomcat(\.embed)?:tomcat-.+"),
+    ("Jetty", 3, r"org\.eclipse\.jetty(\.(websocket|http2|http3|fcgi|compression|ee\d*)(\.\w+)*)?:(?!jetty-reactive).+"),
+    ("Log4j", 2, r"org\.apache\.logging\.log4j:(?!log4j-(flume-ng|api-kotlin|api-scala)).+"),
+    ("SLF4J", 2, r"org\.slf4j:.+"),
+    ("Logback", 2, r"ch\.qos\.logback:.+"),
+    ("Hibernate ORM", 2, r"org\.hibernate\.orm:.+"),
+    ("Micrometer", 2, r"io\.micrometer:micrometer-(?!tracing).+"),
+    ("gRPC", 2, r"io\.grpc:(?!grpc-kotlin).+"),
+    ("Protobuf", 2, r"com\.google\.protobuf:protobuf-.+"),
+    ("Kotlin", 2, r"org\.jetbrains\.kotlin:(?!kotlin-stdlib-(common|jdk7|jdk8)$).+"),  # эти три — пустые оболочки
+    ("Groovy", 2, r"org\.apache\.groovy:.+"),
+    ("AWS SDK", 2, r"software\.amazon\.awssdk:.+"),
+    ("Testcontainers", 2, r"org\.testcontainers:.+"),
+)]
+
+
+def family(group, artifact):
+    """→ (имя семьи, сколько чисел версии сверять) или None."""
+    return next(((title, depth) for title, depth, rule in FAMILIES if rule.fullmatch(f"{group}:{artifact}")), None)
+
+
+def release_line(title, depth, version):
+    """Линия выпусков: 2.21.4 и 2.21 — одна и та же, 2.21 и 2.18 — разные."""
+    found = re.match(r"\d+(\.\d+)*", version)
+    numbers = ([int(n) for n in found.group().split(".")] if found else [])[:depth]
+    numbers += [0] * (depth - len(numbers))
+    if title == "JUnit" and numbers[0] == 1:
+        numbers[0] = 5  # до JUnit 6 одна и та же линия звалась Jupiter 5.12 и Platform 1.12
+    return tuple(numbers)
+
+
+def mixed_families(modules):
+    """семья → ({линия: (версии, библиотеки)}, модули), если в одном модуле встретились разные линии.
+
+    Смотрим по модулю: у каждого свой classpath, и разные линии в разных модулях друг другу не мешают.
+    """
+    mixed = {}
+    for place, module in sorted(modules.items()):
+        members = defaultdict(set)
+        for (group, artifact, _, _), version, *_ in module["deps"]:
+            if known := family(group, artifact):
+                members[known].add((artifact, version, release_line(*known, version)))
+        for (title, _), found in members.items():
+            lines = {line for artifact, _, line in found if artifact != "jackson-annotations"}
+            # Аннотации у Jackson 2 и 3 общие, и третий тянет их вперёд: новее остальных — норма, старше — нет.
+            kept = {m for m in found if m[0] != "jackson-annotations" or not lines or m[2] <= max(lines)}
+            if len({line for _, _, line in kept}) < 2:
+                continue
+            by_line, places = mixed.setdefault(title, ({}, []))
+            places.append(place)
+            for artifact, version, line in kept:
+                known_versions, artifacts = by_line.setdefault(line, (set(), set()))
+                known_versions.add(version)
+                artifacts.add(artifact)
+    return mixed
+
+
 # ---------------------------------------------------------------- сравнение списков
 
 PRODUCT, BUILD, TESTS = "product", "build", "tests"
@@ -264,7 +334,7 @@ def compare(data):
     own = {m["id"] for m in (*before_modules.values(), *after_modules.values())}
     before, after = by_library(before_modules, own), by_library(after_modules, own)
     result = {"before": len(before), "after": len(after), "changed": [], "added": [], "removed": [],
-              "to_product": [], "split_new": [], "split_old": [],
+              "to_product": [], "split_new": [], "split_old": [], "mixed_new": [], "mixed_old": [],
               "modules_added": sorted(after_modules.keys() - before_modules.keys()),
               "modules_removed": sorted(before_modules.keys() - after_modules.keys())}
     for key in sorted(before.keys() | after.keys()):
@@ -287,6 +357,10 @@ def compare(data):
                 where[use[0]].append(module)
             was_split = old is not None and len(versions(old)) >= len(versions(new))
             result["split_old" if was_split else "split_new"].append((key, dict(sorted(where.items()))))
+    mixed_before = mixed_families(before_modules)
+    for title, (lines, where) in sorted(mixed_families(after_modules).items()):
+        same = title in mixed_before and mixed_before[title][0] == lines
+        result["mixed_old" if same else "mixed_new"].append((title, lines, where, title in mixed_before))
     inside = before_modules.keys() | after_modules.keys()
     result["outside"] = [p for p in data["changed"] if (os.path.dirname(p) or ".") not in inside]
     return result
@@ -331,6 +405,17 @@ def joined(values):
 def places(where):
     """1.4.0 в `app`; 1.6.0 в `db`"""
     return "; ".join(f"{version} в " + ", ".join(f"`{m}`" for m in modules[:4]) for version, modules in where.items())
+
+
+def mixture(lines, where):
+    """2.21.4 — `databind`; 2.18.6 — `core`, `jsr310` (в `app`)"""
+    parts = []
+    for _, (found, artifacts) in sorted(lines.items(), reverse=True):
+        names = sorted(artifacts)
+        more = f" и ещё {len(names) - 5}" if len(names) > 5 else ""
+        parts.append(f"{joined(sorted(found, key=version_key, reverse=True))} — " + ", ".join(f"`{n}`" for n in names[:5]) + more)
+    more = f" и ещё {len(where) - 4}" if len(where) > 4 else ""
+    return "; ".join(parts) + ("" if where == ["."] else " (в " + ", ".join(f"`{m}`" for m in where[:4]) + more + ")")
 
 
 def some(texts, limit=REST):
@@ -412,7 +497,8 @@ def render(data, run_url="", commit=""):
     changed = diff["changed"]
     down = [c for c in changed if c[5] == "down"]
     major = [c for c in changed if c[5] == "major"]
-    different = bool(changed or diff["added"] or diff["removed"] or diff["to_product"] or diff["split_new"])
+    different = bool(changed or diff["added"] or diff["removed"] or diff["to_product"] or diff["split_new"]
+                     or diff["mixed_new"])
     # О том, чего бот не видел, он говорит сам: его молчание прочтут как «ничего не изменилось».
     news = different or bool(diff["outside"])
     poms = plural(len(data["changed"]), "файл", "файла", "файлов")
@@ -429,6 +515,8 @@ def render(data, run_url="", commit=""):
         rows = [f"- ⬇️ Версия **понизилась**: {name(k)} {joined(o)} → {joined(n)}{note(w)}{through(v)}"
                 for k, o, n, w, v, _ in down]
         rows += [f"- 🔀 В модулях **разные версии**: {name(k)} — {places(where)}" for k, where in diff["split_new"]]
+        rows += [f"- 🧩 Семья **{title}** {'всё ещё ' if was else ''}вразнобой: {mixture(lines, where)}"
+                 for title, lines, where, was in diff["mixed_new"]]
         rows += [f"- ⬆️ Из тестов — в продукт: {name(k)} {joined(v)}{through(via)}" for k, v, via in diff["to_product"]]
         for place in (PRODUCT, BUILD, TESTS):
             jumps = [text for w, _, _, text in families(major) if w == place]
@@ -447,6 +535,10 @@ def render(data, run_url="", commit=""):
     if diff["outside"]:
         out += ["", "⚠️ **Не проверено:** " + ", ".join(f"`{p}`" for p in diff["outside"][:8])
                 + " — этот `pom.xml` не входит в сборку из корня, его библиотек в списке нет."]
+    if diff["mixed_old"]:
+        out += ["", "<details><summary>Семья вразнобой — было и до этой правки: "
+                f"{joined([title for title, *_ in diff['mixed_old']])}</summary>\n"]
+        out += [f"- **{title}**: {mixture(lines, where)}" for title, lines, where, _ in diff["mixed_old"]] + ["</details>"]
     if diff["split_old"]:
         out += ["", "<details><summary>Разные версии в модулях — было и до этой правки: "
                 f"{len(diff['split_old'])}</summary>\n"]
