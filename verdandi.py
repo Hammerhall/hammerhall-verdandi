@@ -8,7 +8,8 @@
 
 JSON из первой половины — чужие данные: PR мог подменить в нём что угодно. Поэтому текст комментария
 целиком собирает вторая половина, а из файла берёт только то, что похоже на координаты библиотеки.
-Только стандартная библиотека Python, ставить ничего не нужно.
+Только стандартная библиотека Python, ставить ничего не нужно. Всё, что бот говорит, — в таблице WORDS в конце файла,
+на двух языках.
 """
 from __future__ import annotations
 
@@ -97,11 +98,11 @@ def pom_list(text):
     for item in filter(None, (part.strip() for part in re.split(r"[\n,]", text))):
         path = posixpath.normpath(item)
         if path.startswith(("/", "../")) or path == "..":
-            raise SystemExit(f"pom: путь ведёт за пределы репозитория: {item}")
+            raise SystemExit(say("bad-pom", pom=item))
         if path not in poms:
             poms.append(path)
     if not poms:
-        raise SystemExit("pom: не назван ни один файл")
+        raise SystemExit(say("no-pom"))
     return poms
 
 
@@ -132,7 +133,7 @@ def seen_poms(projects):
 
 def broken(project):
     """[(сторона, статус)] — где список не построился."""
-    return [(side, found["status"]) for side, found in project["sides"].items() if found["status"] in WHY]
+    return [(side, found["status"]) for side, found in project["sides"].items() if found["status"] in FAILED]
 
 
 def outside(changed, projects):
@@ -163,11 +164,11 @@ def build(args, work, out, pom, number, auto=False, seconds=None):
                 modules = read_modules(folder, out_name)
                 status = "ok" if modules else "empty"
             if status != "ok":
-                print(f"::warning::Список «{side}» не построен ({status}), журнал — {log_path.name}")
+                print(say("log-failed", side=side, status=status, log=log_path.name))
                 tail = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
                 print("\n".join("  " + line.replace("::", ": :") for line in tail))
         sides[side] = {"status": status, "modules": modules}
-        print(f"{pom.replace('::', ': :')}, {side}: {status}, модулей {len(modules)}", flush=True)
+        print(say("log-side", pom=pom.replace("::", ": :"), side=side, status=status, count=len(modules)), flush=True)
     return {"pom": pom, "auto": auto, "sides": sides}
 
 
@@ -183,7 +184,7 @@ def collect(args):
             git(repo, "worktree", "add", "--quiet", "--detach", str(work / side), revision)
         for pom in poms:
             if pom in seen_poms(projects):
-                print(f"{pom}: уже проверен вместе с другой сборкой")
+                print(say("log-twice", pom=pom))
             else:
                 projects.append(build(args, work, out, pom, len(projects) + 1))
         # Правка тронула pom.xml вне названных сборок — проверяем его отдельно. Ближние к корню — первыми: дальние
@@ -201,7 +202,7 @@ def collect(args):
         shutil.rmtree(work, ignore_errors=True)
     result = {"format": FORMAT, "base": base, "head": head, "changed_poms": changed, "lines": lines,
               "projects": projects, "unchecked": outside(changed, projects)}
-    (out / "spiski.json").write_text(json.dumps(result), encoding="utf-8")
+    (out / "lists.json").write_text(json.dumps(result), encoding="utf-8")
     return 0
 
 
@@ -212,9 +213,8 @@ VERSION = re.compile(r"[A-Za-z0-9_.\-+]{1,120}")
 PATH = re.compile(r"[A-Za-z0-9_./\-]{1,200}")
 SHA = re.compile(r"[0-9a-f]{40}")
 SCOPES = {"compile", "runtime", "provided", "system", "test", ""}
-WHY = {"maven-failed": "Maven завершился с ошибкой", "timeout": "Maven не уложился в отведённое время",
-       "no-maven": "на раннере нет Maven", "empty": "Maven не отдал ни одного списка"}
-STATUSES = {"ok", "absent", *WHY}  # absent — такого pom.xml на этой стороне нет
+FAILED = {"maven-failed", "timeout", "no-maven", "empty"}
+STATUSES = {"ok", "absent", *FAILED}  # absent — такого pom.xml на этой стороне нет
 
 
 class BadData(ValueError):
@@ -223,57 +223,57 @@ class BadData(ValueError):
 
 def need(value, pattern, what):
     if not isinstance(value, str) or not pattern.fullmatch(value):
-        raise BadData(f"недопустимое значение: {what}")
+        raise BadData(say("bad-value", what=what))
     return value
 
 
 def shown_path(path):
     """Путь с пробелами или кириллицей — не нападение, но в комментарий его дословно не пускаем."""
-    return path if isinstance(path, str) and PATH.fullmatch(path) else "(путь с особыми знаками)"
+    return path if isinstance(path, str) and PATH.fullmatch(path) else say("odd-path")
 
 
 def load_side(source):
     if source["status"] not in STATUSES:
-        raise BadData("неизвестный статус")
+        raise BadData(say("bad-value", what="status"))
     modules = {}
     for number, (folder, module) in enumerate(sorted(source["modules"].items())):
-        name = folder if PATH.fullmatch(folder) else f"modul-{number}"
-        group, artifact = need(module["id"], re.compile(r"[^:]+:[^:]+"), "модуль").split(":")
+        name = folder if PATH.fullmatch(folder) else f"module-{number}"
+        group, artifact = need(module["id"], re.compile(r"[^:]+:[^:]+"), "module").split(":")
         deps = []
         for dep in module["deps"]:
             g, a, kind, classifier, version, scope, optional, via = dep
             if scope not in SCOPES:
-                raise BadData("неизвестная область")
+                raise BadData(say("bad-value", what="scope"))
             for part in via.split(":") if via else ():
                 need(part, WORD, "via")
             if classifier:
                 need(classifier, WORD, "classifier")
             deps.append(((need(g, WORD, "groupId"), need(a, WORD, "artifactId"), need(kind, WORD, "type"), classifier),
                          need(version, VERSION, "version"), scope, bool(optional), via))
-        modules[name] = {"id": (need(group, WORD, "модуль"), need(artifact, WORD, "модуль")), "deps": deps}
+        modules[name] = {"id": (need(group, WORD, "module"), need(artifact, WORD, "module")), "deps": deps}
     return {"status": source["status"], "modules": modules}
 
 
 def load(path):
     if os.path.getsize(path) > MAX_JSON:
-        raise BadData("файл списков слишком большой")
+        raise BadData(say("bad-size"))
     try:
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
         if raw["format"] != FORMAT:
-            raise BadData("другая версия формата")
+            raise BadData(say("bad-format"))
         projects = [{"pom": shown_path(p["pom"]), "auto": bool(p["auto"]),
                      "sides": {side: load_side(p["sides"][side]) for side in ("before", "after")}}
                     for p in raw["projects"]]
         if not projects:
-            raise BadData("в файле нет ни одного проекта")
+            raise BadData(say("bad-empty"))
         return {"base": need(raw["base"], SHA, "base"), "head": need(raw["head"], SHA, "head"),
                 "changed": len(raw["changed_poms"]), "lines": [max(0, int(n)) for n in raw["lines"][:2]],
                 "projects": projects, "unchecked": [shown_path(p) for p in raw["unchecked"]]}
     except BadData:
         raise
     except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
-        raise BadData(f"файл списков не читается ({type(error).__name__})") from error
+        raise BadData(say("bad-shape", error=type(error).__name__)) from error
 
 
 # ---------------------------------------------------------------- сравнение версий
@@ -465,15 +465,6 @@ def worst_step(old, new):
 
 # ---------------------------------------------------------------- текст
 
-AREA = {PRODUCT: "в продукт", BUILD: "только сборка", TESTS: "только тесты"}
-
-
-def plural(number, one, few, many):
-    tail, tens = number % 10, number % 100
-    word = one if tail == 1 and tens != 11 else few if 2 <= tail <= 4 and not 12 <= tens <= 14 else many
-    return f"{number} {word}"
-
-
 def name(key):
     group, artifact, kind, classifier = key
     extra = "".join(f":{part}" for part in (kind if kind != "jar" else "", classifier) if part)
@@ -484,28 +475,29 @@ def joined(values):
     return ", ".join(values)
 
 
+def marked(names, limit):
+    """`app`, `db` и ещё 3"""
+    return ", ".join(f"`{n}`" for n in names[:limit]) + (say("more", count=len(names) - limit) if len(names) > limit else "")
+
+
 def places(where):
     """1.4.0 в `app`; 1.6.0 в `db`"""
-    return "; ".join(f"{version} в " + ", ".join(f"`{m}`" for m in modules[:4]) for version, modules in where.items())
+    return "; ".join(say("at", version=version, modules=marked(modules, 4)) for version, modules in where.items())
 
 
 def mixture(lines, where):
     """2.21.4 — `databind`; 2.18.6 — `core`, `jsr310` (в `app`)"""
-    parts = []
-    for _, (found, artifacts) in sorted(lines.items(), reverse=True):
-        names = sorted(artifacts)
-        more = f" и ещё {len(names) - 5}" if len(names) > 5 else ""
-        parts.append(f"{joined(sorted(found, key=version_key, reverse=True))} — " + ", ".join(f"`{n}`" for n in names[:5]) + more)
-    more = f" и ещё {len(where) - 4}" if len(where) > 4 else ""
-    return "; ".join(parts) + ("" if not where else " (в " + ", ".join(f"`{m}`" for m in where[:4]) + more + ")")
+    parts = [f"{joined(sorted(found, key=version_key, reverse=True))} — {marked(sorted(artifacts), 5)}"
+             for _, (found, artifacts) in sorted(lines.items(), reverse=True)]
+    return "; ".join(parts) + (say("in-modules", modules=marked(where, 4)) if where else "")
 
 
 def some(texts, limit=REST):
-    return " · ".join(texts[:limit]) + (f" · и ещё {len(texts) - limit} — в полном списке" if len(texts) > limit else "")
+    return " · ".join(texts[:limit] + ([say("more-below", count=len(texts) - limit)] if len(texts) > limit else []))
 
 
 def limited(rows, limit=SHOW):
-    return rows if len(rows) <= limit + 1 else [*rows[:limit], f"- …и ещё {len(rows) - limit} — в полном списке"]
+    return rows if len(rows) <= limit + 1 else [*rows[:limit], "- " + say("more-below", count=len(rows) - limit)]
 
 
 def families(changed):
@@ -515,8 +507,7 @@ def families(changed):
         groups[(where, key[0], joined(old), joined(new), kind)].append(key)
     rows = []
     for (where, group, old, new, kind), keys in groups.items():
-        count = plural(len(keys), "библиотека", "библиотеки", "библиотек")
-        title = name(keys[0]) if len(keys) == 1 else f"`{group}` ({count})"
+        title = name(keys[0]) if len(keys) == 1 else f"`{group}` ({count('libraries', len(keys))})"
         rows.append((where, kind, len(keys), f"{title} {old} → {new}"))
     order = {PRODUCT: 0, BUILD: 1, TESTS: 2}
     return sorted(rows, key=lambda row: (order[row[0]], -row[2], row[3]))
@@ -530,7 +521,7 @@ def namesakes(diff):
     return {artifact for artifact, found in groups.items() if len(found) > 1}
 
 
-def arrivals(rows, sign, word, twins=frozenset()):
+def arrivals(rows, word, twins=frozenset()):
     """Добавленное и убранное — по тому, кто принёс: одна строка `poi` и с ней 8 вместо девяти строк."""
     groups = defaultdict(list)
     for key, found, where, via in rows:
@@ -539,48 +530,49 @@ def arrivals(rows, sign, word, twins=frozenset()):
     for root, items in sorted(groups.items(), key=lambda pair: (-len(pair[1]), pair[0])):
         own = [f"{name(k)} {joined(v)}{note(w)}" for k, v, w, via in items if not via]
         rest = [f"{name(k) if k[1] in twins else f'`{k[1]}`'} {joined(v)}{note(w)}" for k, v, w, via in items if via]
-        line = f"{word}: {', '.join(own)}" if own else f"{word} через `{root}`: "
+        line = say(word) + (f": {', '.join(own)}" if own else say("by", root=root))
         if rest:
-            line += (f", и с ней {len(rest)}: " if own else "") + ", ".join(rest[:6])
-            line += f" и ещё {len(rest) - 6}" if len(rest) > 6 else ""
-        out.append(f"- {sign} {line}")
+            line += (say("with-it", count=len(rest)) if own else "") + ", ".join(rest[:6])
+            line += say("more", count=len(rest) - 6) if len(rest) > 6 else ""
+        out.append(line)
     return limited(out)
 
 
 def through(via):
-    return f" — через `{via}`" if via else ""
+    return say("through", via=via) if via else ""
 
 
 def note(where):
-    return "" if where == PRODUCT else f" ({AREA[where]})"
+    return "" if where == PRODUCT else f" ({say(where)})"
 
 
 def compared(data, commit):
     """Что с чем сравнили. В PR проверка собирает слияние — коммит, которого у автора нет: называем и его собственный."""
     base, head = data["base"][:8], data["head"]
     if SHA.fullmatch(commit) and commit != head:
-        return f"`{base}` и его слияние с коммитом `{commit[:8]}`"
-    return f"`{base}` и `{head[:8]}`"
+        return say("merge", base=base, commit=commit[:8])
+    return say("two-commits", base=base, head=head[:8])
 
 
 def headline(project, diff, down, size):
     """Первые строки проекта: сколько чего сменилось."""
     before, after = (project["sides"][side]["status"] for side in ("before", "after"))
     if before == after == "absent":
-        return ["⚠️ Такого файла нет ни до правки, ни после: проверьте настройку `pom`."]
+        return [say("no-such-pom")]
+    second = [say("edit", size=size)] if size else []
     if before == "absent":
-        return [f"**Новый проект: библиотек {diff['after']}**" + (f"\n\nПравка: {size}." if size else "")]
-    if after == "absent":
-        return [f"**Проект убран: библиотек было {diff['before']}**" + (f"\n\nПравка: {size}." if size else "")]
-    changed = diff["changed"]
-    if not different(diff):
-        return [f"Библиотеки те же: {diff['before']} до правки и {diff['after']} после, версии совпали"
-                + (f" ({size})." if size else ".")]
-    parts = [(where, sum(c[3] == where for c in changed)) for where in (PRODUCT, BUILD, TESTS)]
-    split = ", ".join(f"{AREA[where]} — {n}" for where, n in parts if n)
-    second = " ".join(filter(None, [f"Правка: {size}." if size else "", f"Из сменивших версию: {split}." if split else ""]))
-    return [f"**Сменили версию: {len(changed)} из {diff['before']} · добавлено {len(diff['added'])} · "
-            f"убрано {len(diff['removed'])} · понижено {len(down)}**", *(["", second] if second else [])]
+        first = say("new-project", count=diff["after"])
+    elif after == "absent":
+        first = say("gone-project", count=diff["before"])
+    elif not different(diff):
+        return [say("same", before=diff["before"], after=diff["after"], size=f" ({size})" if size else "")]
+    else:
+        first = say("changed", changed=len(diff["changed"]), before=diff["before"], added=len(diff["added"]),
+                    removed=len(diff["removed"]), down=len(down))
+        parts = [(where, sum(c[3] == where for c in diff["changed"])) for where in (PRODUCT, BUILD, TESTS)]
+        if split := ", ".join(f"{say(where)} — {n}" for where, n in parts if n):
+            second.append(say("changed-where", parts=split))
+    return [first, *(["", " ".join(second)] if second else [])]
 
 
 def different(diff):
@@ -590,112 +582,110 @@ def different(diff):
 def section(project, size=""):
     """Один проект → (есть ли о чём писать, строки текста, строки полного списка)."""
     if failed := broken(project):
-        return True, [f"⚠️ Не смог построить список библиотек **{'до' if side == 'before' else 'после'}** правки: "
-                      f"{WHY[status]}. Сравнения нет — это не значит, что изменений нет. Журнал — в прогоне."
-                      for side, status in failed], []
+        return True, [say(f"failed-{side}", why=say(status)) for side, status in failed], []
     absent = [side for side, found in project["sides"].items() if found["status"] == "absent"]
     diff = compare(project)
     changed = diff["changed"]
     down = [c for c in changed if c[5] == "down"]
     major = [c for c in changed if c[5] == "major"]
     out = headline(project, diff, down, size)
-    rows = [f"- ⬇️ Версия **понизилась**: {name(k)} {joined(o)} → {joined(n)}{note(w)}{through(v)}"
-            for k, o, n, w, v, _ in down]
-    rows += [f"- 🔀 В модулях **разные версии**: {name(k)} — {places(where)}" for k, where in diff["split_new"]]
-    rows += [f"- 🧩 Семья **{title}** {'всё ещё ' if was else ''}вразнобой: {mixture(lines, where)}"
+    rows = [say("down", what=f"{name(k)} {joined(o)} → {joined(n)}{note(w)}{through(v)}") for k, o, n, w, v, _ in down]
+    rows += [say("split", what=f"{name(k)} — {places(where)}") for k, where in diff["split_new"]]
+    rows += [say("still-mixed" if was else "mixed", title=title, what=mixture(lines, where))
              for title, lines, where, was in diff["mixed_new"]]
-    rows += [f"- ⬆️ Из тестов — в продукт: {name(k)} {joined(v)}{through(via)}" for k, v, via in diff["to_product"]]
+    rows += [say("to-product", what=f"{name(k)} {joined(v)}{through(via)}") for k, v, via in diff["to_product"]]
     for place in (PRODUCT, BUILD, TESTS):
-        jumps = [text for w, _, _, text in families(major) if w == place]
-        if jumps:
-            rows.append(f"- ⚠️ Сменилось первое число версии ({AREA[place]}): {some(jumps)}")
+        if jumps := [text for w, _, _, text in families(major) if w == place]:
+            rows.append(say("jump", area=say(place), what=some(jumps)))
     if not absent:  # у нового проекта «добавлено» всё: перечислять это по одной незачем
         twins = namesakes(diff)
-        rows += arrivals(diff["added"], "➕", "Добавлено", twins) + arrivals(diff["removed"], "➖", "Убрано", twins)
+        rows += arrivals(diff["added"], "added", twins) + arrivals(diff["removed"], "removed", twins)
     if rows:
-        out += ["", "**Посмотреть глазами**", *rows]
-    rest = [text for w, _, _, text in families([c for c in changed if c[5] == "up"]) if w == PRODUCT]
-    if rest:
-        out += ["", f"**Остальное в продукт:** {some(rest)}"]
-    if not absent and (diff["modules_added"] or diff["modules_removed"]):
-        marks = [f"+`{m}`" for m in diff["modules_added"]] + [f"−`{m}`" for m in diff["modules_removed"]]
-        out += ["", "Модули: " + ", ".join(limited(marks, 8))]
-    if diff["mixed_old"]:
-        out += ["", "<details><summary>Семья вразнобой — было и до этой правки: "
-                f"{joined([title for title, *_ in diff['mixed_old']])}</summary>\n"]
-        out += [f"- **{title}**: {mixture(lines, where)}" for title, lines, where, _ in diff["mixed_old"]] + ["</details>"]
-    if diff["split_old"]:
-        out += ["", "<details><summary>Разные версии в модулях — было и до этой правки: "
-                f"{len(diff['split_old'])}</summary>\n"]
-        out += [f"- {name(k)} — {places(where)}" for k, where in diff["split_old"][:30]] + ["</details>"]
-    table = [f"| {name(k)} | {joined(o)} | {joined(n)} | {AREA[w]} |" for k, o, n, w, _, _ in changed]
-    table += [f"| {name(k)} | — | {joined(v)} | {AREA[w]} |" for k, v, w, _ in diff["added"]]
-    table += [f"| {name(k)} | {joined(v)} | — | {AREA[w]} |" for k, v, w, _ in diff["removed"]]
+        out += ["", say("look"), *rows]
+    if rest := [text for w, _, _, text in families([c for c in changed if c[5] == "up"]) if w == PRODUCT]:
+        out += ["", say("rest", what=some(rest))]
+    marks = [f"+`{m}`" for m in diff["modules_added"]] + [f"−`{m}`" for m in diff["modules_removed"]]
+    if marks and not absent:
+        out += ["", say("modules", what=row(marks))]
+    if old := diff["mixed_old"]:
+        out += spoiler(say("mixed-old", titles=joined([title for title, *_ in old])),
+                       [f"- **{title}**: {mixture(lines, where)}" for title, lines, where, _ in old])
+    if old := diff["split_old"]:
+        out += spoiler(say("split-old", count=len(old)), [f"- {name(k)} — {places(where)}" for k, where in old[:30]])
+    table = [f"| {name(k)} | {joined(o)} | {joined(n)} | {say(w)} |" for k, o, n, w, _, _ in changed]
+    table += [f"| {name(k)} | — | {joined(v)} | {say(w)} |" for k, v, w, _ in diff["added"]]
+    table += [f"| {name(k)} | {joined(v)} | — | {say(w)} |" for k, v, w, _ in diff["removed"]]
     return different(diff) or bool(absent), out, table
+
+
+def spoiler(title, rows):
+    return ["", f"<details><summary>{title}</summary>\n", *rows, "</details>"]
 
 
 def full_list(table, room):
     """Полный список под спойлером — сколько строк поместится."""
-    head = "\n<details><summary>Полный список</summary>\n\n| библиотека | было | стало | куда |\n|---|---|---|---|\n"
-    tail, rows = "\n</details>\n", []
+    if not table:
+        return ""
+    rows = [say("columns"), "|---|---|---|---|"]
     room -= SPOILER
-    for row in table:
+    for number, row in enumerate(table):
         room -= len(row) + 1
         if room < 0:
-            rows.append(f"\nНе поместилось строк: {len(table) - len(rows)}.")
+            rows.append("\n" + say("lost-rows", count=len(table) - number))
             break
         rows.append(row)
-    return head + "\n".join(rows) + tail if table else ""
+    return "\n".join(spoiler(say("full-list"), rows)) + "\n"
 
 
 def not_checked(data):
     """Чего бот не видел, он говорит сам: его молчание прочтут как «ничего не изменилось»."""
-    texts = [f"`{p['pom']}` — не входит в основную сборку, а отдельно не построился: {WHY[broken(p)[0][1]]}"
-             for p in data["projects"] if p["auto"] and broken(p)]
-    texts += [f"`{p}` — этот `pom.xml` не входит в проверенные сборки, его библиотек в списке нет" for p in data["unchecked"]]
-    return f"⚠️ **Не проверено:** {row(texts, '; ')}." if texts else ""
+    texts = [say("outside-broken", pom=p["pom"], why=say(broken(p)[0][1])) for p in data["projects"] if p["auto"] and broken(p)]
+    texts += [say("outside", pom=pom) for pom in data["unchecked"]]
+    return say("not-checked", what=row(texts, "; ")) if texts else ""
 
 
 def row(texts, between=", "):
-    return between.join(texts[:MANY]) + (f"{between}и ещё {len(texts) - MANY}" if len(texts) > MANY else "")
+    return between.join(texts[:MANY]) + (say("more", count=len(texts) - MANY) if len(texts) > MANY else "")
 
 
 def render(data, run_url="", commit=""):
     """→ (есть ли о чём писать, текст комментария). commit — последний коммит автора PR."""
-    link = f" · [прогон]({run_url})" if run_url else ""
-    foot = f"\n<sub>Бот Verdandi сравнил {compared(data, commit)}{link}</sub>\n"
-    poms = plural(data["changed"], "файл", "файла", "файлов")
-    size = f"{poms} `pom.xml`, +{data['lines'][0]} −{data['lines'][1]}" if data["changed"] else "`pom.xml` не менялся"
+    link = f" · [{say('run')}]({run_url})" if run_url else ""
+    foot = f"\n<sub>{say('foot', what=compared(data, commit))}{link}</sub>\n"
+    size = say("no-size")
+    if data["changed"]:
+        size = say("size", files=count("pom-files", data["changed"]), plus=data["lines"][0], minus=data["lines"][1])
     missed = not_checked(data)
     shown = [p for p in data["projects"] if not (p["auto"] and broken(p))]
     parts, quiet, news = [], [], bool(missed)  # часть — (текст, строки полного списка)
     if len(shown) == 1:
         loud, lines, table = section(shown[0], size)
         news = news or loud
-        parts.append(("\n".join([MARKER, "### Что приехало", *lines]) + "\n", table))
+        parts.append(("\n".join([MARKER, say("title"), *lines]) + "\n", table))
     else:
         for project in shown:
             loud, lines, table = section(project)
             news = news or loud
             if loud or len(lines) > 1:
-                mark = " — отдельный проект" if project["auto"] else ""
+                mark = say("extra-project") if project["auto"] else ""
                 parts.append((f"\n#### `{project['pom']}`{mark}\n" + "\n".join(lines) + "\n", table))
             else:
                 quiet.append(f"`{project['pom']}` — {compare(project)['after']}")
-        top = f"{MARKER}\n### Что приехало\nПроверено проектов: {len(shown)}, без изменений — {len(quiet)}. Правка: {size}.\n"
-        parts.insert(0, (top, []))
-    end = (f"\nБиблиотеки те же: {row(quiet)}.\n" if quiet else "") + (f"\n{missed}\n" if missed else "") + foot
+        top = [MARKER, say("title"), say("projects", shown=len(shown), quiet=len(quiet), size=size)]
+        parts.insert(0, ("\n".join(top) + "\n", []))
+    calm = say("quiet-projects", what=row(quiet)) if quiet else ""
+    end = "".join(f"\n{text}\n" for text in (calm, missed) if text) + foot
     room, body = MAX_BODY - len(end), ""
     for number, (text, _) in enumerate(parts):  # сначала место тексту, полным спискам — что осталось
         if number and len(text) + SPOILER > room:
-            end = f"\nНе поместилось проектов: {len(parts) - number}.\n" + end
+            end = f"\n{say('lost-projects', count=len(parts) - number)}\n" + end
             parts = parts[:number]
             break
         room -= len(text) + SPOILER
     for text, table in parts:
-        spoiler = full_list(table, room + SPOILER)
-        room -= max(0, len(spoiler) - SPOILER)
-        body += text + spoiler
+        below = full_list(table, room + SPOILER)
+        room -= max(0, len(below) - SPOILER)
+        body += text + below
     return news, body + end
 
 
@@ -732,13 +722,13 @@ def publish(api, number, body, news, when, login):
     mine = api.own_comment(number, login)
     if mine:
         if mine["body"].strip() == body.strip():
-            return "не изменился"
+            return "log-same"
         api.call("PATCH", f"/issues/comments/{int(mine['id'])}", {"body": body})
-        return "обновлён"
+        return "log-updated"
     if not news and when != "always":
-        return "не нужен"
+        return "log-silent"
     api.call("POST", f"/issues/{number}/comments", {"body": body})
-    return "создан"
+    return "log-created"
 
 
 def comment(args, env=os.environ, api_class=GitHub):
@@ -753,7 +743,7 @@ def comment(args, env=os.environ, api_class=GitHub):
     try:
         news, body = render(load(args.data), run_url, str(pull["head"].get("sha") or "") if pull else "")
     except (BadData, OSError) as error:
-        print(f"::error::Списки не приняты: {error}")
+        print(say("bad-file", why=error))
         return 1
     if env.get("GITHUB_STEP_SUMMARY"):
         with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
@@ -763,41 +753,173 @@ def comment(args, env=os.environ, api_class=GitHub):
     if not env.get("GITHUB_EVENT_PATH"):
         return 0
     if not pull:
-        print("Это не PR — итог только в сводке прогона.")
+        print(say("log-not-pull"))
         return 0
     if ((pull["head"].get("repo") or {}).get("full_name")) != env["GITHUB_REPOSITORY"]:
-        print("::notice::PR из форка: права писать комментарий нет, итог — в сводке прогона.")
+        print(say("log-fork"))
         return 0
     if not env.get("GITHUB_TOKEN"):
-        print("::notice::Токен не передан, итог — в сводке прогона.")
+        print(say("log-no-token"))
         return 0
     api = api_class(env["GITHUB_TOKEN"], env["GITHUB_REPOSITORY"], env.get("GITHUB_API_URL", "https://api.github.com"))
     try:
-        print("Комментарий", publish(api, int(pull["number"]), body, news, args.when, args.login))
+        print(say(publish(api, int(pull["number"]), body, news, args.when, args.login)))
     except urllib.error.HTTPError as error:
         # Чужой PR из-за бота красным не делаем: итог уже в сводке.
-        print(f"::warning::GitHub ответил {error.code}, комментария нет, итог — в сводке прогона."
-              + (" Проверьте право pull-requests: write." if error.code in (403, 404) else ""))
+        print(say("log-refused", code=error.code) + (say("log-rights") if error.code in (403, 404) else ""))
     except urllib.error.URLError as error:
-        print(f"::warning::GitHub недоступен ({type(error.reason).__name__}), итог — в сводке прогона.")
+        print(say("log-offline", error=type(error.reason).__name__))
     return 0
 
 
+# ---------------------------------------------------------------- слова
+
+LANGUAGES = ("en", "ru")
+# Всё, что бот говорит человеку: ключ → по-английски, по-русски. Кортеж — формы для счёта: 1, 2, 5.
+WORDS = {
+    # комментарий
+    "title": ("### What actually changed", "### Что приехало"),
+    "size": ("{files}, +{plus} −{minus}", "{files}, +{plus} −{minus}"),
+    "pom-files": (("{} `pom.xml` file", "{} `pom.xml` files"),
+                  ("{} файл `pom.xml`", "{} файла `pom.xml`", "{} файлов `pom.xml`")),
+    "no-size": ("no `pom.xml` touched", "`pom.xml` не менялся"),
+    "edit": ("Edit: {size}.", "Правка: {size}."),
+    "changed": ("**New version: {changed} of {before} · added {added} · removed {removed} · downgraded {down}**",
+                "**Сменили версию: {changed} из {before} · добавлено {added} · убрано {removed} · понижено {down}**"),
+    "changed-where": ("Of the new versions: {parts}.", "Из сменивших версию: {parts}."),
+    "same": ("Same libraries: {before} before the edit and {after} after, versions match{size}.",
+             "Библиотеки те же: {before} до правки и {after} после, версии совпали{size}."),
+    "new-project": ("**New project, libraries: {count}**", "**Новый проект: библиотек {count}**"),
+    "gone-project": ("**Project removed, libraries it had: {count}**", "**Проект убран: библиотек было {count}**"),
+    "no-such-pom": ("⚠️ No such file before the edit or after it: check the `pom` setting.",
+                    "⚠️ Такого файла нет ни до правки, ни после: проверьте настройку `pom`."),
+    "failed-before": ("⚠️ Could not list the libraries **before** the edit: {why}. There is no comparison, and that does not "
+                      "mean nothing changed. The log is in the run.",
+                      "⚠️ Не смог построить список библиотек **до** правки: {why}. Сравнения нет — это не значит, что "
+                      "изменений нет. Журнал — в прогоне."),
+    "failed-after": ("⚠️ Could not list the libraries **after** the edit: {why}. There is no comparison, and that does not "
+                     "mean nothing changed. The log is in the run.",
+                     "⚠️ Не смог построить список библиотек **после** правки: {why}. Сравнения нет — это не значит, что "
+                     "изменений нет. Журнал — в прогоне."),
+    "maven-failed": ("Maven failed", "Maven завершился с ошибкой"),
+    "timeout": ("Maven ran out of time", "Maven не уложился в отведённое время"),
+    "no-maven": ("there is no Maven on the runner", "на раннере нет Maven"),
+    "empty": ("Maven returned no lists", "Maven не отдал ни одного списка"),
+    "product": ("in the product", "в продукт"),
+    "build": ("build only", "только сборка"),
+    "tests": ("tests only", "только тесты"),
+    "look": ("**Worth a look**", "**Посмотреть глазами**"),
+    "down": ("- ⬇️ Version went **down**: {what}", "- ⬇️ Версия **понизилась**: {what}"),
+    "split": ("- 🔀 Modules use **different versions**: {what}", "- 🔀 В модулях **разные версии**: {what}"),
+    "at": ("{version} in {modules}", "{version} в {modules}"),
+    "mixed": ("- 🧩 **{title}** family is out of step: {what}", "- 🧩 Семья **{title}** вразнобой: {what}"),
+    "still-mixed": ("- 🧩 **{title}** family is still out of step: {what}", "- 🧩 Семья **{title}** всё ещё вразнобой: {what}"),
+    "in-modules": (" (in {modules})", " (в {modules})"),
+    "to-product": ("- ⬆️ From tests into the product: {what}", "- ⬆️ Из тестов — в продукт: {what}"),
+    "jump": ("- ⚠️ First version number changed ({area}): {what}", "- ⚠️ Сменилось первое число версии ({area}): {what}"),
+    "added": ("- ➕ Added", "- ➕ Добавлено"),
+    "removed": ("- ➖ Removed", "- ➖ Убрано"),
+    "with-it": (", and {count} with it: ", ", и с ней {count}: "),
+    "by": (" via `{root}`: ", " через `{root}`: "),
+    "through": (" — via `{via}`", " — через `{via}`"),
+    "rest": ("**The rest of the product:** {what}", "**Остальное в продукт:** {what}"),
+    "libraries": (("{} library", "{} libraries"), ("{} библиотека", "{} библиотеки", "{} библиотек")),
+    "more": (" and {count} more", " и ещё {count}"),
+    "more-below": ("…and {count} more in the full list", "…и ещё {count} — в полном списке"),
+    "modules": ("Modules: {what}", "Модули: {what}"),
+    "mixed-old": ("Families out of step before this edit too: {titles}", "Семья вразнобой — было и до этой правки: {titles}"),
+    "split-old": ("Different versions in modules, before this edit too: {count}",
+                  "Разные версии в модулях — было и до этой правки: {count}"),
+    "full-list": ("Full list", "Полный список"),
+    "columns": ("| library | before | after | where |", "| библиотека | было | стало | куда |"),
+    "lost-rows": ("Rows that did not fit: {count}.", "Не поместилось строк: {count}."),
+    "lost-projects": ("Projects that did not fit: {count}.", "Не поместилось проектов: {count}."),
+    "not-checked": ("⚠️ **Not checked:** {what}.", "⚠️ **Не проверено:** {what}."),
+    "outside": ("`{pom}` — this `pom.xml` is not part of the checked builds, its libraries are not listed",
+                "`{pom}` — этот `pom.xml` не входит в проверенные сборки, его библиотек в списке нет"),
+    "outside-broken": ("`{pom}` — not part of the main build, and does not build on its own: {why}",
+                       "`{pom}` — не входит в основную сборку, а отдельно не построился: {why}"),
+    "projects": ("Projects checked: {shown}, unchanged: {quiet}. Edit: {size}.",
+                 "Проверено проектов: {shown}, без изменений — {quiet}. Правка: {size}."),
+    "extra-project": (" — a separate project", " — отдельный проект"),
+    "quiet-projects": ("Same libraries: {what}.", "Библиотеки те же: {what}."),
+    "foot": ("Verdandi compared {what}", "Бот Verdandi сравнил {what}"),
+    "two-commits": ("`{base}` and `{head}`", "`{base}` и `{head}`"),
+    "merge": ("`{base}` and its merge with commit `{commit}`", "`{base}` и его слияние с коммитом `{commit}`"),
+    "run": ("run", "прогон"),
+    "odd-path": ("(path with special characters)", "(путь с особыми знаками)"),
+    # журнал прогона
+    "log-side": ("{pom}, {side}: {status}, modules: {count}", "{pom}, {side}: {status}, модулей {count}"),
+    "log-failed": ("::warning::No “{side}” list ({status}), the log is {log}",
+                   "::warning::Список «{side}» не построен ({status}), журнал — {log}"),
+    "log-twice": ("{pom}: already checked as part of another build", "{pom}: уже проверен вместе с другой сборкой"),
+    "log-created": ("Comment created", "Комментарий создан"),
+    "log-updated": ("Comment updated", "Комментарий обновлён"),
+    "log-same": ("Comment is up to date", "Комментарий не изменился"),
+    "log-silent": ("Nothing to say, no comment", "Комментарий не нужен"),
+    "log-not-pull": ("Not a pull request: the result is only in the run summary.", "Это не PR — итог только в сводке прогона."),
+    "log-fork": ("::notice::Pull request from a fork: no right to comment, the result is in the run summary.",
+                 "::notice::PR из форка: права писать комментарий нет, итог — в сводке прогона."),
+    "log-no-token": ("::notice::No token given, the result is in the run summary.",
+                     "::notice::Токен не передан, итог — в сводке прогона."),
+    "log-refused": ("::warning::GitHub answered {code}, no comment, the result is in the run summary.",
+                    "::warning::GitHub ответил {code}, комментария нет, итог — в сводке прогона."),
+    "log-rights": (" Check the pull-requests: write permission.", " Проверьте право pull-requests: write."),
+    "log-offline": ("::warning::GitHub is unreachable ({error}), the result is in the run summary.",
+                    "::warning::GitHub недоступен ({error}), итог — в сводке прогона."),
+    # отказы
+    "bad-file": ("::error::Lists rejected: {why}", "::error::Списки не приняты: {why}"),
+    "bad-value": ("unexpected value: {what}", "недопустимое значение: {what}"),
+    "bad-size": ("the file is too big", "файл списков слишком большой"),
+    "bad-format": ("another format version; both jobs must call the same commit of the bot",
+                   "другая версия формата: обе задачи должны звать один и тот же коммит бота"),
+    "bad-empty": ("there are no projects in the file", "в файле нет ни одного проекта"),
+    "bad-shape": ("the file cannot be read ({error})", "файл списков не читается ({error})"),
+    "bad-pom": ("pom: the path leads outside the repository: {pom}", "pom: путь ведёт за пределы репозитория: {pom}"),
+    "no-pom": ("pom: no file named", "pom: не назван ни один файл"),
+}
+language = "en"
+
+
+def speak(chosen):
+    """Язык всех сообщений — один на запуск."""
+    global language
+    language = chosen
+
+
+def say(key, **values):
+    return WORDS[key][LANGUAGES.index(language)].format(**values)
+
+
+def count(key, number):
+    """1 библиотека, 2 библиотеки, 5 библиотек; 1 library, 2 libraries."""
+    forms = WORDS[key][LANGUAGES.index(language)]
+    if language == "ru":
+        tail, tens = number % 10, number % 100
+        form = 0 if tail == 1 and tens != 11 else 1 if 2 <= tail <= 4 and not 12 <= tens <= 14 else 2
+    else:
+        form = 0 if number == 1 else 1
+    return forms[form].format(number)
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Какие библиотеки сменили версию в этом PR")
+    parser = argparse.ArgumentParser(description="Which Maven libraries actually changed in this pull request")
     commands = parser.add_subparsers(dest="command", required=True)
-    first = commands.add_parser("collect", help="построить списки до и после (запускает Maven)")
+    first = commands.add_parser("collect", help="list the libraries before and after (runs Maven)")
     first.add_argument("--repo", default=".")
-    first.add_argument("--base", default="HEAD^1", help="с чем сравнивать; у PR это первый родитель слияния")
-    first.add_argument("--pom", default="pom.xml", help="корневой pom.xml; несколько — через запятую или с новой строки")
+    first.add_argument("--base", default="HEAD^1", help="what to compare with; for a pull request, the first parent of the merge")
+    first.add_argument("--pom", default="pom.xml", help="root pom.xml; several are separated by commas or line breaks")
     first.add_argument("--mvn", default="mvn")
-    first.add_argument("--timeout", type=int, default=600, help="секунд на одно дерево")
+    first.add_argument("--timeout", type=int, default=600, help="seconds for one dependency tree")
     first.add_argument("--out", required=True)
-    second = commands.add_parser("comment", help="проверить списки и написать комментарий")
+    second = commands.add_parser("comment", help="check the lists and write the comment")
     second.add_argument("--data", required=True)
     second.add_argument("--when", choices=("changes", "always"), default="changes")
     second.add_argument("--login", default="github-actions[bot]")
+    for command in (first, second):
+        command.add_argument("--language", choices=LANGUAGES, default=LANGUAGES[0])
     args = parser.parse_args(argv)
+    speak(args.language)
     return collect(args) if args.command == "collect" else comment(args)
 
 
