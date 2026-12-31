@@ -602,6 +602,18 @@ class Example(unittest.TestCase):
                 self.assertEqual(tagged, sha, f"метка {version[0]} не на этом коммите")
 
 
+class Marketplace(unittest.TestCase):
+    """Чего GitHub Marketplace требует от action.yml. Списки цветов и значков — из документации GitHub, 31.12.2026."""
+    COLORS = ("white", "black", "yellow", "blue", "green", "orange", "red", "purple", "gray-dark")
+
+    def test_name_icon_and_color(self):
+        page = (ROOT / "action.yml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"^name: (.+)$", page, re.M), ["Hammerhall Verdandi"])  # просто Verdandi уже занято
+        icon, color = re.search(r"^branding:\n  icon: (\S+)\n  color: (\S+)\n", page, re.M).groups()
+        self.assertIn(icon, (ROOT / "testy" / "znachki.txt").read_text(encoding="utf-8").split())
+        self.assertIn(color, self.COLORS)
+
+
 class Changelog(unittest.TestCase):
     def test_both_languages_name_the_same_versions(self):
         english, russian = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("# Что менялось")

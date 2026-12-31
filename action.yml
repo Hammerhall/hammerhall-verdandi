@@ -1,5 +1,8 @@
-name: Verdandi
-description: Tells a pull request, in one comment, which Maven libraries actually changed version
+name: Hammerhall Verdandi
+description: One comment in a pull request on which libraries really changed version. Maven today, npm and others next
+branding:
+  icon: git-pull-request
+  color: purple
 inputs:
   mode:
     description: collect — list the libraries (first job), comment — write the comment (second job)
