@@ -580,6 +580,13 @@ class Example(unittest.TestCase):
         self.assertEqual(len(shas), 1)
         self.assertRegex(shas.pop(), r"^(?!0{40})[0-9a-f]{40}$")
 
+    def test_example_and_readmes_name_one_release(self):
+        named = [re.findall(r"hammerhall-verdandi@(\S+) # (.+)", (ROOT / file).read_text(encoding="utf-8"))
+                 for file in ("primer/verdandi.yml", "README.md", "README.ru.md")]
+        self.assertEqual([len(found) for found in named], [2, 1, 1])
+        self.assertEqual(len({pair for found in named for pair in found}), 1)
+        self.assertRegex(named[0][0][1], r"^v\d+\.\d+\.\d+$")
+
     def test_commit_is_real_and_understands_the_example(self):
         if self.git("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
             if os.environ.get("CI"):
