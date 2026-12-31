@@ -563,6 +563,46 @@ class Languages(unittest.TestCase):
         self.assertIn("Сменили версию: 7 из 8", russian)
 
 
+class Example(unittest.TestCase):
+    """primer/verdandi.yml ведёт на настоящий коммит этого репозитория, и тот понимает всё, что пример ему передаёт."""
+
+    def setUp(self):
+        page = (ROOT / "primer" / "verdandi.yml").read_text(encoding="utf-8")
+        self.calls = re.findall(r"uses: Hammerhall/hammerhall-verdandi@(\S+) # (.+)\n +with:\n((?: {10}.+\n)+)", page)
+        self.assertEqual(len(self.calls), page.count("hammerhall-verdandi@"))
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=False, encoding="utf-8")
+
+    def test_both_jobs_call_one_full_sha(self):
+        self.assertEqual([re.search(r"mode: (\w+)", settings)[1] for _, _, settings in self.calls], ["collect", "comment"])
+        shas = {sha for sha, _, _ in self.calls}
+        self.assertEqual(len(shas), 1)
+        self.assertRegex(shas.pop(), r"^(?!0{40})[0-9a-f]{40}$")
+
+    def test_commit_is_real_and_understands_the_example(self):
+        if self.git("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+            if os.environ.get("CI"):
+                self.fail("нужна вся история: actions/checkout с fetch-depth: 0")
+            self.skipTest("нет истории git — коммит не проверить")
+        for sha, words, settings in self.calls:
+            self.assertEqual(self.git("merge-base", "--is-ancestor", sha, "HEAD").returncode, 0, f"в истории нет коммита {sha}")
+            action = self.git("show", f"{sha}:action.yml").stdout
+            for setting in re.findall(r"^ {10}([a-z-]+):", settings, re.M):
+                self.assertIn(f"\n  {setting}:\n", action, f"{sha[:8]} не знает настройки {setting}")
+            if version := re.search(r"v\d+\.\d+\.\d+", words):
+                tagged = self.git("rev-parse", f"{version[0]}^{{commit}}").stdout.strip()
+                self.assertEqual(tagged, sha, f"метка {version[0]} не на этом коммите")
+
+
+class Changelog(unittest.TestCase):
+    def test_both_languages_name_the_same_versions(self):
+        english, russian = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("# Что менялось")
+        versions = [re.findall(r"^## (v\S+)", part, re.M) for part in (english, russian)]
+        self.assertEqual(versions[0], versions[1])
+        self.assertGreater(len(versions[0]), 0)
+
+
 class FakeGitHub:
     def __init__(self, comments=(), error=None):
         self.comments, self.error, self.calls = list(comments), error, []
