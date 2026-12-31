@@ -355,7 +355,15 @@ def families(changed):
     return sorted(rows, key=lambda row: (order[row[0]], -row[2], row[3]))
 
 
-def arrivals(rows, sign, word):
+def namesakes(diff):
+    """Имена, под которыми в списке стоят библиотеки разных групп: их коротко не называем."""
+    groups = defaultdict(set)
+    for row in (*diff["changed"], *diff["added"], *diff["removed"]):
+        groups[row[0][1]].add(row[0][0])
+    return {artifact for artifact, found in groups.items() if len(found) > 1}
+
+
+def arrivals(rows, sign, word, twins=frozenset()):
     """Добавленное и убранное — по тому, кто принёс: одна строка `poi` и с ней 8 вместо девяти строк."""
     groups = defaultdict(list)
     for key, found, where, via in rows:
@@ -363,7 +371,7 @@ def arrivals(rows, sign, word):
     out = []
     for root, items in sorted(groups.items(), key=lambda pair: (-len(pair[1]), pair[0])):
         own = [f"{name(k)} {joined(v)}{note(w)}" for k, v, w, via in items if not via]
-        rest = [f"`{k[1]}` {joined(v)}{note(w)}" for k, v, w, via in items if via]
+        rest = [f"{name(k) if k[1] in twins else f'`{k[1]}`'} {joined(v)}{note(w)}" for k, v, w, via in items if via]
         line = f"{word}: {', '.join(own)}" if own else f"{word} через `{root}`: "
         if rest:
             line += (f", и с ней {len(rest)}: " if own else "") + ", ".join(rest[:6])
@@ -380,11 +388,19 @@ def note(where):
     return "" if where == PRODUCT else f" ({AREA[where]})"
 
 
-def render(data, run_url=""):
-    """→ (есть ли о чём писать, текст комментария)."""
+def compared(data, commit):
+    """Что с чем сравнили. В PR проверка собирает слияние — коммит, которого у автора нет: называем и его собственный."""
+    base, head = data["base"][:8], data["head"]
+    if SHA.fullmatch(commit) and commit != head:
+        return f"`{base}` и его слияние с коммитом `{commit[:8]}`"
+    return f"`{base}` и `{head[:8]}`"
+
+
+def render(data, run_url="", commit=""):
+    """→ (есть ли о чём писать, текст комментария). commit — последний коммит автора PR."""
     failed = [(side, s["status"]) for side, s in data["sides"].items() if s["status"] != "ok"]
     link = f" · [прогон]({run_url})" if run_url else ""
-    foot = f"\n<sub>Бот Verdandi сравнил `{data['base'][:8]}` и `{data['head'][:8]}`{link}</sub>\n"
+    foot = f"\n<sub>Бот Verdandi сравнил {compared(data, commit)}{link}</sub>\n"
     out = [MARKER, "### Что приехало"]
     if failed:
         for side, status in failed:
@@ -418,7 +434,8 @@ def render(data, run_url=""):
             jumps = [text for w, _, _, text in families(major) if w == place]
             if jumps:
                 rows.append(f"- ⚠️ Сменилось первое число версии ({AREA[place]}): {some(jumps)}")
-        rows += arrivals(diff["added"], "➕", "Добавлено") + arrivals(diff["removed"], "➖", "Убрано")
+        twins = namesakes(diff)
+        rows += arrivals(diff["added"], "➕", "Добавлено", twins) + arrivals(diff["removed"], "➖", "Убрано", twins)
         if rows:
             out += ["", "**Посмотреть глазами**", *rows]
         rest = [text for w, _, _, text in families([c for c in changed if c[5] == "up"]) if w == PRODUCT]
@@ -498,8 +515,13 @@ def comment(args, env=os.environ, api_class=GitHub):
     run_url = ""
     if env.get("GITHUB_RUN_ID"):
         run_url = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
+    # Номер PR и коммит автора берём из события, а не из файла: иначе PR мог бы писать в чужой PR.
+    pull = None
+    if env.get("GITHUB_EVENT_PATH"):
+        with open(env["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
+            pull = json.load(file).get("pull_request")
     try:
-        news, body = render(load(args.data), run_url)
+        news, body = render(load(args.data), run_url, str(pull["head"].get("sha") or "") if pull else "")
     except (BadData, OSError) as error:
         print(f"::error::Списки не приняты: {error}")
         return 1
@@ -510,9 +532,6 @@ def comment(args, env=os.environ, api_class=GitHub):
         print(body)
     if not env.get("GITHUB_EVENT_PATH"):
         return 0
-    # Номер PR берём из события, а не из файла: иначе PR мог бы писать в чужой PR.
-    with open(env["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
-        pull = json.load(file).get("pull_request")
     if not pull:
         print("Это не PR — итог только в сводке прогона.")
         return 0
