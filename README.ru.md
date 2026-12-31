@@ -35,7 +35,8 @@ Maven на самом деле сменили версию, что добави�
 
 ## Как подключить
 
-Положите [`primer/verdandi.yml`](primer/verdandi.yml) в `.github/workflows/`. В нём две задачи:
+Положите [`primer/verdandi.yml`](primer/verdandi.yml) в `.github/workflows/`. В GitHub Marketplace бот зовётся
+**Hammerhall Verdandi**. В файле две задачи:
 
 | задача | что делает | права |
 |---|---|---|
@@ -49,7 +50,7 @@ Maven на самом деле сменили версию, что добави�
 выпуска:
 
 ```yaml
-uses: Hammerhall/hammerhall-verdandi@4fa50acb09d1d69ee2869a0cd812195bd8a73422 # v0.1.0
+uses: Hammerhall/hammerhall-verdandi@4fa01927b984c580490cb03d11f8f2a6c1d867c8 # v0.1.1
 ```
 
 Новые — на [странице выпусков](https://github.com/Hammerhall/hammerhall-verdandi/releases), а их SHA покажет команда:
