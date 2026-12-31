@@ -5,6 +5,11 @@
 Dates and SHAs are on the [releases page](https://github.com/Hammerhall/hammerhall-verdandi/releases). Put the full SHA of a
 release into your workflow, not the tag: a tag can be moved, a SHA cannot.
 
+## v0.1.1
+
+The code of the bot is the same as in v0.1.0. In GitHub Marketplace the action is called “Hammerhall Verdandi”, because plain
+Verdandi is taken; it now has an icon and a colour. You call the bot as before: `Hammerhall/hammerhall-verdandi` and a full SHA.
+
 ## v0.1.0
 
 The first release. In one comment the bot tells a pull request which Maven libraries actually changed version.
@@ -27,6 +32,11 @@ If you called the bot by the SHA of a commit before v0.1.0:
 
 Даты и SHA — на [странице выпусков](https://github.com/Hammerhall/hammerhall-verdandi/releases). В свой файл подключения ставьте
 полный SHA выпуска, а не метку: метку можно передвинуть, SHA — нет.
+
+## v0.1.1 — по-русски
+
+Код бота тот же, что в v0.1.0. В GitHub Marketplace действие зовётся «Hammerhall Verdandi»: просто Verdandi занято. У него появились
+значок и цвет. Звать бота по-прежнему: `Hammerhall/hammerhall-verdandi` и полный SHA.
 
 ## v0.1.0 — по-русски
 
