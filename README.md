@@ -42,17 +42,23 @@ Put [`primer/verdandi.yml`](primer/verdandi.yml) into `.github/workflows/`. It h
 | `lists` | runs Maven on the code of the pull request and lists the libraries before and after | read the code, nothing else |
 | `comment` | checks the lists and writes the comment; never sees the code of the project | `pull-requests: write`, nothing else |
 
-No secrets are needed. The bot is called by the full SHA of a commit, the same in both `uses:` lines. The example already has a
-real one, from the main branch; take the SHA of the latest [release](https://github.com/Hammerhall/hammerhall-verdandi/releases)
-instead:
+No secrets are needed. The bot is called by the full SHA of a commit, the same in both `uses:` lines. The example already
+carries the SHA of the release:
+
+```yaml
+uses: Hammerhall/hammerhall-verdandi@4fa50acb09d1d69ee2869a0cd812195bd8a73422 # v0.1.0
+```
+
+Newer ones are on the [releases page](https://github.com/Hammerhall/hammerhall-verdandi/releases), and this command prints their
+SHAs:
 
 ```bash
 git ls-remote https://github.com/Hammerhall/hammerhall-verdandi 'refs/tags/v*'
 ```
 
-If a version has two lines, you need the one that ends in `^{}`. Write the version next to the SHA, as in
-`…@<40 characters> # v0.1.0`: Dependabot and Renovate understand that and will offer the next release themselves. Do not put the tag
-instead of the SHA: a tag can be moved to another commit, and then you would run code nobody has looked at.
+If a version has two lines, you need the one that ends in `^{}`. Keep the version next to the SHA, as
+above: Dependabot and Renovate understand that and will offer the next release themselves. Do not put the tag instead of the SHA:
+a tag can be moved to another commit, and then you would run code nobody has looked at.
 
 `pull-requests: write` covers labels as well as comments. If a label starts something in your project, begin without this
 permission: the pull request will not turn red, and the result will stay in the run summary.
