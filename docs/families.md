@@ -24,5 +24,5 @@ What the bot takes for normal:
 - **Different lines in different modules**: each module has its own classpath.
 
 The table is checked against BOMs from Maven Central: `spring-boot-dependencies` of three branches, 3.2, 3.5 and 4.2, and the
-families' own BOMs. A copy is in [`testy/bom.json`](../testy/bom.json), and a test requires that none of them raises an alarm. Next to it,
-[`testy/derevya.json`](../testy/derevya.json) holds trees built by Maven itself: ordinary projects and deliberately mixed ones.
+families' own BOMs. A copy is in [`tests/bom.json`](../tests/bom.json), and a test requires that none of them raises an alarm. Next to it,
+[`tests/trees.json`](../tests/trees.json) holds trees built by Maven itself: ordinary projects and deliberately mixed ones.

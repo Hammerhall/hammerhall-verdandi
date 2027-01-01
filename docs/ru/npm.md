@@ -120,9 +120,9 @@ jobs:
 ## Запуск у себя
 
 ```bash
-python3 verdandi.py collect --read-only --repo ../moj-proekt --base main --out /tmp/spiski --language ru
-python3 verdandi.py comment --data /tmp/spiski/lists.json --language ru
+python3 verdandi.py collect --read-only --repo ../my-project --base main --out /tmp/lists --language ru
+python3 verdandi.py comment --data /tmp/lists/lists.json --language ru
 ```
 
-Код: [`yazyki/npm.py`](../../yazyki/npm.py) читает файл, [`sverka.py`](../../sverka.py) сравнивает и пишет. Формат описан
+Код: [`ecosystems/npm.py`](../../ecosystems/npm.py) читает файл, [`comparison.py`](../../comparison.py) сравнивает и пишет. Формат описан
 в [документации npm](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json).

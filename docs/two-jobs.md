@@ -19,6 +19,9 @@ event, does not call GitHub, and the result stays in the run summary. Dependabot
 permissions set on the job change that. If GitHub refuses or does not answer, the check is still green: a warning in the log, the
 result in the summary. The second job does turn red if the file with the lists is not what the first job writes.
 
+More on permissions, with experiments you can repeat: [How much access a check needs](https://hammerhall.io/en/ledger/assurance/4-token-rights)
+in the Hammerhall Ledger.
+
 ## When one job is enough
 
 For npm the bot only reads `package-lock.json`: there is nothing to run, so there is nothing to keep apart. `mode: single` does

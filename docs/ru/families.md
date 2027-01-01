@@ -22,5 +22,5 @@ Logback, Hibernate ORM, Micrometer, gRPC, Protobuf, Kotlin, Groovy, AWS SDK, Tes
 - **Разные линии в разных модулях**: classpath у каждого модуля свой.
 
 Список сверен с BOM из Maven Central: `spring-boot-dependencies` трёх веток, 3.2, 3.5 и 4.2, и BOM самих семей. Копия
-лежит в [`testy/bom.json`](../../testy/bom.json), и тест требует, чтобы ни на одном из них тревоги не было. Рядом,
-в [`testy/derevya.json`](../../testy/derevya.json), — деревья, которые построил сам Maven: обычные проекты и нарочно смешанные.
+лежит в [`tests/bom.json`](../../tests/bom.json), и тест требует, чтобы ни на одном из них тревоги не было. Рядом,
+в [`tests/trees.json`](../../tests/trees.json), — деревья, которые построил сам Maven: обычные проекты и нарочно смешанные.

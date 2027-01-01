@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        We read every report and answer, but very slowly: it can take weeks or months.
+        Thank you! Every report is read. Verdandi grows at a calm pace, so an answer may take a while.
         Found a vulnerability? Not here, please: [report it in private](https://github.com/Hammerhall/hammerhall-verdandi/security/policy).
         Можно писать по-русски.
   - type: textarea
