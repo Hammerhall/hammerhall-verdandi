@@ -73,13 +73,11 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: Hammerhall/hammerhall-verdandi@<SHA> # vX.Y.Z
+      - uses: Hammerhall/hammerhall-verdandi@635c72a66ad66e859c7c4d102fe1bbf3510cdcbe # v0.2.0
         with:
           mode: single
           language: ru
 ```
-
-Вместо `<SHA>` поставьте полный SHA [последнего выпуска](https://github.com/Hammerhall/hammerhall-verdandi/releases).
 
 **Бот уже стоит ради Maven?** Оставьте свой файл с двумя задачами и добавьте в `paths` одну строку: `'**/package-lock.json'`. Этот
 файл рядом не ставьте: два прогона отменяли бы друг друга и писали в один и тот же комментарий. Если в пул-реквесте и то и другое,
