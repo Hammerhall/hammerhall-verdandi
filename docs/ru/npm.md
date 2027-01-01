@@ -73,7 +73,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: Hammerhall/hammerhall-verdandi@614c33dcbc1b25ddd401cd6b7a61dffe3a2d8bb5 # v0.2.1
+      - uses: Hammerhall/hammerhall-verdandi@488e32815893e1731065cb357180da0a4db37d8d # v0.3.0
         with:
           mode: single
           language: ru

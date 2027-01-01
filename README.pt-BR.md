@@ -76,7 +76,14 @@ name: Verdandi
 
 on:
   pull_request:
-    paths: ['**/pom.xml', '.mvn/**', '**/package-lock.json']
+    paths: # leave the ones you have
+      - '**/pom.xml'
+      - '.mvn/**'
+      - '**/package-lock.json'
+      - '**/uv.lock'
+      - '**/poetry.lock'
+      - '**/*requirements*.txt'
+      - '.github/workflows/**'
 
 concurrency:
   group: verdandi-${{ github.event.pull_request.number }}
@@ -95,7 +102,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: Hammerhall/hammerhall-verdandi@614c33dcbc1b25ddd401cd6b7a61dffe3a2d8bb5 # v0.2.1
+      - uses: Hammerhall/hammerhall-verdandi@488e32815893e1731065cb357180da0a4db37d8d # v0.3.0
         with:
           mode: collect
           language: en # or ru
@@ -107,7 +114,7 @@ jobs:
     permissions:
       pull-requests: write # one comment; this job has no code and no secrets
     steps:
-      - uses: Hammerhall/hammerhall-verdandi@614c33dcbc1b25ddd401cd6b7a61dffe3a2d8bb5 # v0.2.1
+      - uses: Hammerhall/hammerhall-verdandi@488e32815893e1731065cb357180da0a4db37d8d # v0.3.0
         with:
           mode: comment
           language: en # or ru

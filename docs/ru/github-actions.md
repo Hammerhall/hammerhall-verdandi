@@ -83,13 +83,11 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: Hammerhall/hammerhall-verdandi@<SHA> # vX.Y.Z
+      - uses: Hammerhall/hammerhall-verdandi@488e32815893e1731065cb357180da0a4db37d8d # v0.3.0
         with:
           mode: single
           language: ru
 ```
-
-Вместо `<SHA>` поставьте полный SHA [последнего выпуска](https://github.com/Hammerhall/hammerhall-verdandi/releases).
 
 **Бот уже стоит?** Оставьте свой файл и допишите эти пути в него; второй файл рядом не ставьте. В `ecosystems` этот язык зовётся
 `github-actions`, как у Dependabot.
