@@ -1,0 +1,28 @@
+name: An idea
+description: Something the bot could do, or do better
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We read every idea and answer, but very slowly: it can take weeks or months. Можно писать по-русски.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What gets in your way today
+      description: A real case, please, not only the solution
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How the bot could help
+  - type: dropdown
+    id: code
+    attributes:
+      label: Would you like to write it yourself
+      description: Please wait for our word in this issue before you start
+      options:
+        - No, just an idea
+        - Yes, once we agree here
+    validations:
+      required: true

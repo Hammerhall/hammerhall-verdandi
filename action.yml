@@ -1,5 +1,5 @@
 name: Hammerhall Verdandi
-description: One comment in a pull request on which libraries really changed version. Maven today, npm and others next
+description: See what a pull request really changes in your dependencies, transitive ones included, in one comment
 branding:
   icon: git-pull-request
   color: purple

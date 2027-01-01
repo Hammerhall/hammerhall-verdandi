@@ -5,6 +5,13 @@
 Dates and SHAs are on the [releases page](https://github.com/Hammerhall/hammerhall-verdandi/releases). Put the full SHA of a
 release into your workflow, not the tag: a tag can be moved, a SHA cannot.
 
+## v0.1.2
+
+The code of the bot is the same as in v0.1.0.
+
+- A new README, short and with pictures. The details moved to [docs](docs/settings.md).
+- How to take part: [CONTRIBUTING.md](CONTRIBUTING.md) and forms for issues. We answer, but very slowly.
+
 ## v0.1.1
 
 The code of the bot is the same as in v0.1.0. In GitHub Marketplace the action is called “Hammerhall Verdandi”, because plain
@@ -32,6 +39,13 @@ If you called the bot by the SHA of a commit before v0.1.0:
 
 Даты и SHA — на [странице выпусков](https://github.com/Hammerhall/hammerhall-verdandi/releases). В свой файл подключения ставьте
 полный SHA выпуска, а не метку: метку можно передвинуть, SHA — нет.
+
+## v0.1.2 — по-русски
+
+Код бота тот же, что в v0.1.0.
+
+- Новый README, короткий и с картинками. Подробности переехали в [docs](docs/ru/settings.md).
+- Как участвовать: [CONTRIBUTING.md](CONTRIBUTING.md#как-участвовать) и формы для задач. Отвечаем, но очень нескоро.
 
 ## v0.1.1 — по-русски
 

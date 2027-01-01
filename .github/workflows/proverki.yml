@@ -2,9 +2,11 @@ name: Проверки
 
 on:
   pull_request:
+  push:
+    branches: [main] # по этому прогону — значок в README
 
 concurrency:
-  group: proverki-${{ github.event.pull_request.number }}
+  group: proverki-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions: {}
