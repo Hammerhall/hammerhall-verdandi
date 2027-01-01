@@ -73,13 +73,11 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: Hammerhall/hammerhall-verdandi@<SHA> # vX.Y.Z
+      - uses: Hammerhall/hammerhall-verdandi@635c72a66ad66e859c7c4d102fe1bbf3510cdcbe # v0.2.0
         with:
           mode: single
           language: en # or ru
 ```
-
-Put the full SHA of the [latest release](https://github.com/Hammerhall/hammerhall-verdandi/releases) in place of `<SHA>`.
 
 **Already using the bot for Maven?** Keep your file with two jobs and add one line to `paths`: `'**/package-lock.json'`. Do not add
 this one next to it: the two would cancel each other and write over the same comment. A pull request with both kinds of files still
