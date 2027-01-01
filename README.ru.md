@@ -1,6 +1,15 @@
 <img src="docs/pictures/banner.svg" alt="Verdandi: что на самом деле меняет пул-реквест в ваших библиотеках" width="100%">
 
 <p align="center">
+<a href="README.md">English</a> &nbsp;·&nbsp;
+<a href="README.ru.md">Русский</a> &nbsp;·&nbsp;
+<a href="README.zh-CN.md">简体中文</a> &nbsp;·&nbsp;
+<a href="README.pt-BR.md">Português (Brasil)</a> &nbsp;·&nbsp;
+<a href="README.ja.md">日本語</a> &nbsp;·&nbsp;
+<a href="README.es.md">Español</a>
+</p>
+
+<p align="center">
 <a href="https://github.com/marketplace/actions/hammerhall-verdandi"><img src="https://img.shields.io/badge/marketplace-Hammerhall%20Verdandi-3D1C52?logo=githubactions&amp;logoColor=white" alt="GitHub Marketplace: Hammerhall Verdandi"></a>
 <a href="https://github.com/Hammerhall/hammerhall-verdandi/releases"><img src="https://img.shields.io/github/v/release/Hammerhall/hammerhall-verdandi?color=3D1C52&amp;label=release" alt="Последний выпуск"></a>
 <a href="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/checks.yml"><img src="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/checks.yml/badge.svg?branch=main" alt="Проверки на main"></a>
@@ -11,8 +20,7 @@
 <a href="#как-подключить">Как подключить</a> &nbsp;|&nbsp;
 <a href="#на-что-он-укажет">На что он укажет</a> &nbsp;|&nbsp;
 <a href="#что-он-умеет-читать">Что он умеет читать</a> &nbsp;|&nbsp;
-<a href="#документация">Документация</a> &nbsp;|&nbsp;
-<a href="README.md">In English</a>
+<a href="#документация">Документация</a>
 </p>
 
 Вы меняете одну строку, а вместе с ней меняются десятки библиотек. В диффе видна только эта строка. Verdandi сравнивает всё

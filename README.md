@@ -1,6 +1,15 @@
 <img src="docs/pictures/banner.svg" alt="Verdandi: see what a pull request really changes in your dependencies" width="100%">
 
 <p align="center">
+<a href="README.md">English</a> &nbsp;·&nbsp;
+<a href="README.ru.md">Русский</a> &nbsp;·&nbsp;
+<a href="README.zh-CN.md">简体中文</a> &nbsp;·&nbsp;
+<a href="README.pt-BR.md">Português (Brasil)</a> &nbsp;·&nbsp;
+<a href="README.ja.md">日本語</a> &nbsp;·&nbsp;
+<a href="README.es.md">Español</a>
+</p>
+
+<p align="center">
 <a href="https://github.com/marketplace/actions/hammerhall-verdandi"><img src="https://img.shields.io/badge/marketplace-Hammerhall%20Verdandi-3D1C52?logo=githubactions&amp;logoColor=white" alt="GitHub Marketplace: Hammerhall Verdandi"></a>
 <a href="https://github.com/Hammerhall/hammerhall-verdandi/releases"><img src="https://img.shields.io/github/v/release/Hammerhall/hammerhall-verdandi?color=3D1C52&amp;label=release" alt="Latest release"></a>
 <a href="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/checks.yml"><img src="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks on main"></a>
@@ -11,8 +20,7 @@
 <a href="#quick-start">Quick start</a> &nbsp;|&nbsp;
 <a href="#what-it-points-out">What it points out</a> &nbsp;|&nbsp;
 <a href="#what-it-can-read">What it can read</a> &nbsp;|&nbsp;
-<a href="#documentation">Documentation</a> &nbsp;|&nbsp;
-<a href="README.ru.md">По-русски</a>
+<a href="#documentation">Documentation</a>
 </p>
 
 You change one line, and dozens of libraries change with it. The diff shows only that line. Verdandi compares the whole
