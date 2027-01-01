@@ -52,8 +52,10 @@ the bot stays silent.
 | 🔀 **Different versions** | one library, two versions in different modules |
 | 🧩 **Families out of step** | half of Jackson at 2.21 and half at 2.18, a mix its authors never tested |
 | ⚠️ **Big jumps** | the first version number changed: 5.2.1 → 6.0.0 |
+| 🚨 **Same version, other contents** | the version stayed, the checksum or the source did not (npm) |
+| ⚙️ **Code at install** | a package now runs a script when it is installed (npm) |
 | ➕ **New and gone** | what came in, what it brought along, what went away |
-| 📦 **Where it lands** | in your product or only in tests |
+| 📦 **Where it lands** | in your product, or only in tests and development |
 
 ## Quick start
 
@@ -110,7 +112,7 @@ To remove the bot, delete the file.
 | language | state |
 |---|---|
 | **Maven** | works today |
-| **npm**: TypeScript and JavaScript | in progress |
+| **npm**: TypeScript and JavaScript | works today, [one page about it](docs/npm.md) |
 | **Python**, GitHub Actions, scripts | planned |
 
 Next to that, Verdandi is learning to open update pull requests itself, in groups that belong together.
@@ -120,17 +122,19 @@ Next to that, Verdandi is learning to open update pull requests itself, in group
 - **Two jobs.** One runs the build and can only read. The other writes the comment and never sees your code.
   [Why it matters](docs/two-jobs.md).
 - **Works for forks.** No `pull_request_target`: without the right to write, the result stays in the run summary.
-- **Nothing to install.** One Python file and the standard library. You can read all of it before adding it.
+- **Nothing to install.** Python and its standard library. You can read all of it before adding it: Maven is one file,
+  `verdandi.py`, and the other languages add `sverka.py` and the folder `yazyki`.
 - **Pinned.** The bot is called by a full commit SHA, and so are the two actions it uses.
 
-It is young, but checked: on real projects its lists match `mvn dependency:tree` line by line. What changed from release to
-release is in the [changelog](CHANGELOG.md).
+It is young, but checked: on real projects its lists match `mvn dependency:tree` line by line, and for npm the names and versions
+match `npm query`. What changed from release to release is in the [changelog](CHANGELOG.md).
 
 ## Documentation
 
 | page | what is there |
 |---|---|
 | [Settings](docs/settings.md) | all settings, several builds in one repository, new releases, running it yourself |
+| [npm](docs/npm.md) | what it looks for in `package-lock.json`, and how to add it with a single job |
 | [Why two jobs](docs/two-jobs.md) | what each job may do, and what the bot does not trust |
 | [Families out of step](docs/families.md) | the twenty families it knows, and what it takes for normal |
 | [Limits](docs/limits.md) | what the bot does not see, and what a run costs |

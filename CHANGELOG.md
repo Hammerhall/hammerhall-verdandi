@@ -5,6 +5,26 @@
 Dates and SHAs are on the [releases page](https://github.com/Hammerhall/hammerhall-verdandi/releases). Put the full SHA of a
 release into your workflow, not the tag: a tag can be moved, a SHA cannot.
 
+## v0.2.0
+
+The second language: **npm**, that is TypeScript and JavaScript projects.
+
+- The bot reads `package-lock.json` before and after: which packages changed version, which came and went, and who brought them. It
+  does not run npm and installs nothing.
+- What matters more than a version comes first: the same version with other contents or from another source, a different package
+  under a familiar name, a package that now runs code when installed. Everything is on [its own page](docs/npm.md).
+- One comment for Maven and npm together. If there is only npm, one job is enough: `mode: single`.
+- A new setting, `ecosystems`: `auto` or a list. The settings you already have work as before. If a pull request touches both `pom.xml`
+  and `package-lock.json`, the comment gets an npm part by itself; `ecosystems: maven` keeps the bot to Maven alone.
+- A typo in `mode` makes the check red and says why. Before, nothing ran and the check stayed green.
+- Libraries of one group that went down by the same step are one line now, not one line each.
+- Stricter about foreign text. GitHub turns some plain words into links by itself: `www.example.com`, `GH-26`, the SHA of a commit. If
+  a library version looks like that, the bot now puts it in code quotes, and before writing it checks the whole comment for links
+  and mentions once more.
+
+When you take this release, put the same new SHA in both `uses:` lines: the file handed from job to job has changed. To wake the bot
+for npm, add `'**/package-lock.json'` to `paths` in your workflow file.
+
 ## v0.1.2
 
 The code of the bot is the same as in v0.1.0.
@@ -39,6 +59,25 @@ If you called the bot by the SHA of a commit before v0.1.0:
 
 Даты и SHA — на [странице выпусков](https://github.com/Hammerhall/hammerhall-verdandi/releases). В свой файл подключения ставьте
 полный SHA выпуска, а не метку: метку можно передвинуть, SHA — нет.
+
+## v0.2.0 — по-русски
+
+Второй язык: **npm**, то есть проекты на TypeScript и JavaScript.
+
+- Бот читает `package-lock.json` до и после: какие пакеты сменили версию, какие пришли и ушли и кто их привёл. npm он не запускает и
+  ничего не ставит.
+- Первым — то, что важнее версии: та же версия с другим содержимым или из другого источника, другой пакет под знакомым именем, пакет,
+  который теперь запускает код при установке. Всё это — на [своей странице](docs/ru/npm.md).
+- Maven и npm — в одном комментарии. Если есть только npm, хватит одной задачи: `mode: single`.
+- Новая настройка `ecosystems`: `auto` или список. Прежние настройки работают как раньше. Если пул-реквест тронул и `pom.xml`, и
+  `package-lock.json`, часть про npm в комментарии появится сама; с `ecosystems: maven` бот смотрит только на Maven.
+- Опечатка в `mode` — красная проверка с объяснением. Раньше ничего не запускалось, а проверка оставалась зелёной.
+- Библиотеки одной группы, которые понизились на один и тот же шаг, теперь одной строкой, а не каждая своей.
+- Строже к чужому тексту. Некоторые слова GitHub сам превращает в ссылки: `www.example.com`, `GH-26`, SHA коммита. Если на такое похожа
+  версия библиотеки, бот теперь ставит её в кавычки для кода, а перед отправкой ещё раз ищет в комментарии ссылки и упоминания.
+
+Когда возьмёте этот выпуск, поставьте один и тот же новый SHA в обеих строках `uses:`: файл, который задачи передают друг другу,
+изменился. Чтобы бот просыпался на npm, допишите в `paths` своего файла подключения `'**/package-lock.json'`.
 
 ## v0.1.2 — по-русски
 

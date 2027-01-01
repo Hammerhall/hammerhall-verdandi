@@ -4,13 +4,14 @@
 
 | setting | default | what it is for |
 |---|---|---|
-| `mode` | — | `collect` in the first job, `comment` in the second |
+| `mode` | — | `collect` in the first job, `comment` in the second; `single` — everything in one job, if nothing has to be run: [npm](npm.md). With any other word the check is red |
+| `ecosystems` | `auto` | `auto` — look at the files of the pull request; or a list, one per line: `maven`, `npm` |
 | `language` | `en` | `en` or `ru`: the comment and the messages in the log. Set the same in both jobs |
 | `comment-when` | `changes` | `always` — write even when no library changed |
-| `pom` | `pom.xml` | the root `pom.xml`; if there are several separate builds, a list with one path per line |
-| `maven` | `mvn` | how to run it; if the project has a wrapper, `./mvnw`, and then the runner needs no Maven |
+| `pom` | `pom.xml` | Maven: the root `pom.xml`; if there are several separate builds, a list with one path per line |
+| `maven` | `mvn` | Maven: how to run it; if the project has a wrapper, `./mvnw`, and then the runner needs no Maven |
 | `base` | `HEAD^1` | what to compare with; for a pull request it is the main branch at the moment of the merge |
-| `timeout` | `600` | how many seconds to wait for one tree |
+| `timeout` | `600` | Maven: how many seconds to wait for one tree |
 | `github-token` | the token of the run | what to write the comment with; no reason to change it |
 
 To remove the bot, delete its workflow file.
@@ -27,6 +28,15 @@ git ls-remote https://github.com/Hammerhall/hammerhall-verdandi 'refs/tags/v*'
 If a version has two lines, you need the one that ends in `^{}`. Keep the version next to the SHA, `# v1.2.3`:
 Dependabot and Renovate understand that and will offer the next release themselves. Do not put the tag instead of the SHA: a tag
 can be moved to another commit, and then you would run code nobody has looked at.
+
+## Which languages it looks at
+
+With `ecosystems: auto` the bot reads what the pull request changed: Maven files, npm files, or both. There is still one comment,
+and each file has its own part in it. Maven does not start if only npm files changed. With `ecosystems: maven` the bot looks
+at Maven only and does not even open the code of the other languages.
+
+GitHub wakes the bot by the `paths` line of your workflow file: add the files of a language there too, or drop `paths`
+altogether, and then the bot runs on every pull request, Maven included.
 
 ## Several builds in one repository
 
@@ -64,6 +74,6 @@ It compares commits, not the working folder: the bot does not see uncommitted ed
 Tests: `python3 -m unittest discover -s testy`. They need neither Maven nor the network. They run on every pull request and on
 `main`, together with the linter: [`proverki.yml`](../.github/workflows/proverki.yml).
 
-The code comments and tests are in Russian. Everything the bot says is in one table, `WORDS`, in both languages.
+The code comments and tests are in Russian. Everything the bot says is in the `WORDS` tables, in both languages.
 
-On your own machine you need Python (checked on 3.11–3.13), Git, Java and Maven.
+On your own machine you need Python (checked on 3.11–3.13) and Git; for Maven projects, Java and Maven too.

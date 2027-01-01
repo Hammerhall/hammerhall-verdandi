@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Verdandi: какие библиотеки Maven на самом деле сменили версию в этом PR.
+"""Verdandi: какие библиотеки на самом деле сменили версию в этом PR.
 
 Две половины, у каждой своя задача в workflow:
 
   collect  запускает Maven на коде PR и пишет списки в JSON. Прав нет, токена нет.
   comment  кода проекта не видит. Читает JSON, проверяет каждое поле и пишет один комментарий.
+
+Здесь Maven, GitHub и рамка комментария. Остальные языки — в sverka.py и папке yazyki: их списки уже лежат в файлах, и чужой
+код там не запускается. С настройкой ecosystems: maven бот туда не заглядывает.
 
 JSON из первой половины — чужие данные: PR мог подменить в нём что угодно. Поэтому текст комментария
 целиком собирает вторая половина, а из файла берёт только то, что похоже на координаты библиотеки.
@@ -14,6 +17,7 @@ JSON из первой половины — чужие данные: PR мог �
 from __future__ import annotations
 
 import argparse
+import functools
 import http.client
 import json
 import os
@@ -29,11 +33,14 @@ import urllib.error
 import urllib.request
 from collections import defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
 PLUGIN = "org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree"
 MARKER = "<!-- verdandi -->"
-FORMAT = 2
+MODES = ("collect", "comment", "single")  # настройка mode; о любом другом слове говорит первый шаг в action.yml
+FORMAT = 3
 MAX_JSON = 20 * 1024 * 1024
+MAX_NUMBER = 10**9  # больше ни строк, ни пакетов не бывает
 MAX_BODY = 60_000  # предел GitHub — 65 536 знаков
 SHOW = 12  # строк в одном разделе до «и ещё N»
 SPOILER = 250  # знаков на спойлер полного списка без самих строк
@@ -45,7 +52,9 @@ MAX_AUTO, AUTO_SECONDS = 5, 300  # проектов вне названных с
 
 
 def git(repo, *args):
-    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
+    # Имя файла бывает и не в UTF-8: surrogateescape доносит его до диска как есть.
+    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", errors="surrogateescape",
+                          check=False)
     if done.returncode:
         raise SystemExit(f"git {args[0]}: {done.stderr.strip()}")
     return done.stdout
@@ -119,7 +128,8 @@ def changed_poms(repo, base, head, poms):
     for row in filter(None, rows):
         plus, minus, path = row.split("\t", 2)
         changed.append(path)
-        lines = [lines[0] + int(plus), lines[1] + int(minus)]
+        if plus.isdigit():  # у двоичного файла (так его может назвать .gitattributes) вместо числа — «-»
+            lines = [lines[0] + int(plus), lines[1] + int(minus)]
     return changed, lines
 
 
@@ -173,12 +183,62 @@ def build(args, work, out, pom, number, auto=False, seconds=None):
     return {"pom": pom, "auto": auto, "sides": sides}
 
 
+def reading():
+    """Языки, которым ничего не надо запускать. Отдельно и по требованию: кому нужен один Maven, тому хватает этого файла."""
+    folder = str(Path(__file__).resolve().parent)
+    if folder not in sys.path:
+        sys.path.insert(0, folder)  # python3 -I сам эту папку не добавляет
+    import sverka
+    return sverka
+
+
+def chosen(args):
+    """Настройка ecosystems → названные языки; пусто — решать по файлам PR."""
+    named = set(filter(None, re.split(r"[\s,]+", args.ecosystems))) - {"auto"}
+    if unknown := named - {"maven"} and named - {"maven", *reading().KINDS}:
+        raise SystemExit(say("bad-ecosystem", names=", ".join(sorted(unknown))))
+    if args.read_only and "maven" in named:
+        raise SystemExit(say("maven-needs-two"))
+    return named
+
+
+def maven_wanted(named, repo, base, head, poms, touched, lists):
+    """Запускать ли Maven. Как и раньше — да, кроме PR, который тронул списки только других языков."""
+    if named or touched:
+        return not named or "maven" in named
+    if lists["projects"] or lists["unread"]:
+        return False
+    return poms != ["pom.xml"] or any(git(repo, "ls-tree", side, "--", "pom.xml") for side in (base, head))
+
+
 def collect(args):
-    repo, out, poms = Path(args.repo).resolve(), Path(args.out).resolve(), pom_list(args.pom)
+    repo, out, poms, named = Path(args.repo).resolve(), Path(args.out).resolve(), pom_list(args.pom), chosen(args)
     out.mkdir(parents=True, exist_ok=True)
     head = git(repo, "rev-parse", "HEAD").strip()
     base = git(repo, "rev-parse", "--verify", f"{args.base}^{{commit}}").strip()
     changed, lines = changed_poms(repo, base, head, poms)
+    lists = {"projects": [], "unread": []}
+    if named != {"maven"}:
+        lists = reading().collect(repo, base, head, named - {"maven"} or set(reading().KINDS))
+    projects, not_run = [], []
+    settings = git(repo, "diff", "--name-only", "-z", base, head, "--", ":(glob)**/.mvn/**").split("\0")
+    touched = [*changed, *filter(None, settings)]
+    if args.read_only:
+        not_run = touched if not named else []  # назвали языки сами — значит, о Maven не спрашивают
+    elif maven_wanted(named, repo, base, head, poms, touched, lists):
+        projects = maven_lists(args, repo, base, head, out, poms, changed)
+    if not_run:
+        print(say("log-not-run", count=len(not_run)))
+    if not projects:
+        changed, lines = [], [0, 0]
+    result = {"format": FORMAT, "base": base, "head": head, "changed_poms": changed, "lines": lines,
+              "projects": projects, "unchecked": outside(changed, projects), "not_run": not_run, "lists": lists}
+    (out / "lists.json").write_text(json.dumps(result), encoding="utf-8")
+    return 0
+
+
+def maven_lists(args, repo, base, head, out, poms, changed):
+    """Списки всех сборок Maven: названных и тех, что правка тронула вне их."""
     work, projects = Path(tempfile.mkdtemp(prefix="verdandi-")), []
     try:
         for side, revision in (("before", base), ("after", head)):
@@ -201,10 +261,7 @@ def collect(args):
             subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(work / side)],
                            capture_output=True, check=False)
         shutil.rmtree(work, ignore_errors=True)
-    result = {"format": FORMAT, "base": base, "head": head, "changed_poms": changed, "lines": lines,
-              "projects": projects, "unchecked": outside(changed, projects)}
-    (out / "lists.json").write_text(json.dumps(result), encoding="utf-8")
-    return 0
+    return projects
 
 
 # ---------------------------------------------------------------- проверка чужого JSON
@@ -245,9 +302,9 @@ def load_side(source):
             g, a, kind, classifier, version, scope, optional, via = dep
             if scope not in SCOPES:
                 raise BadData(say("bad-value", what="scope"))
-            for part in via.split(":") if via else ():
+            for part in via.split(":") if via != "" else ():
                 need(part, WORD, "via")
-            if classifier:
+            if classifier != "":
                 need(classifier, WORD, "classifier")
             deps.append(((need(g, WORD, "groupId"), need(a, WORD, "artifactId"), need(kind, WORD, "type"), classifier),
                          need(version, VERSION, "version"), scope, bool(optional), via))
@@ -266,14 +323,17 @@ def load(path):
         projects = [{"pom": shown_path(p["pom"]), "auto": bool(p["auto"]),
                      "sides": {side: load_side(p["sides"][side]) for side in ("before", "after")}}
                     for p in raw["projects"]]
-        if not projects:
+        lists = raw.get("lists")
+        if not projects and lists is None:
             raise BadData(say("bad-empty"))
         return {"base": need(raw["base"], SHA, "base"), "head": need(raw["head"], SHA, "head"),
-                "changed": len(raw["changed_poms"]), "lines": [max(0, int(n)) for n in raw["lines"][:2]],
-                "projects": projects, "unchecked": [shown_path(p) for p in raw["unchecked"]]}
+                "changed": len(raw["changed_poms"]), "lines": [min(max(0, int(raw["lines"][i])), MAX_NUMBER) for i in (0, 1)],
+                "projects": projects, "unchecked": [shown_path(p) for p in raw["unchecked"]],
+                "not_run": [shown_path(p) for p in raw.get("not_run", [])],
+                "lists": reading().load(lists) if lists and (lists["projects"] or lists["unread"]) else None}
     except BadData:
         raise
-    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError, RecursionError) as error:
         raise BadData(say("bad-shape", error=type(error).__name__)) from error
 
 
@@ -472,8 +532,17 @@ def name(key):
     return f"`{group}:{artifact}{extra}`"
 
 
-def joined(values):
-    return ", ".join(values)
+# Из простого текста GitHub сам делает ссылки: из www.…, GH-26 и SHA коммита, а из _так_ — курсив. Версия бывает и такой.
+TRICKY = re.compile(r"www\.|(?<![0-9a-z])(GH-[0-9]|[0-9a-f]{7,}(?![0-9a-z])|_)|_(?![0-9a-z])", re.I)
+
+
+def shown(version):
+    """Обычную версию пишем как есть, похожую на ссылку — в кавычках для кода: там GitHub ссылок не ищет."""
+    return f"`{version}`" if TRICKY.search(version) else version
+
+
+def joined(versions):
+    return ", ".join(map(shown, versions))
 
 
 def marked(names, limit):
@@ -483,7 +552,7 @@ def marked(names, limit):
 
 def places(where):
     """1.4.0 в `app`; 1.6.0 в `db`"""
-    return "; ".join(say("at", version=version, modules=marked(modules, 4)) for version, modules in where.items())
+    return "; ".join(say("at", version=shown(version), modules=marked(modules, 4)) for version, modules in where.items())
 
 
 def mixture(lines, where):
@@ -512,6 +581,15 @@ def families(changed):
         rows.append((where, kind, len(keys), f"{title} {old} → {new}"))
     order = {PRODUCT: 0, BUILD: 1, TESTS: 2}
     return sorted(rows, key=lambda row: (order[row[0]], -row[2], row[3]))
+
+
+def fallen(down):
+    """Понизившиеся: одинаковый скачок у библиотек одной группы — одна строка. Через кого — если это у всех один и тот же."""
+    groups = defaultdict(list)
+    for row in down:
+        groups[(row[3], row[0][0], joined(row[1]), joined(row[2]))].append(row)
+    return [families(rows)[0][3] + note(where) + through(rows[0][4] if len({row[4] for row in rows}) == 1 else "")
+            for (where, *_), rows in groups.items()]
 
 
 def namesakes(diff):
@@ -590,7 +668,7 @@ def section(project, size=""):
     down = [c for c in changed if c[5] == "down"]
     major = [c for c in changed if c[5] == "major"]
     out = headline(project, diff, down, size)
-    rows = [say("down", what=f"{name(k)} {joined(o)} → {joined(n)}{note(w)}{through(v)}") for k, o, n, w, v, _ in down]
+    rows = [say("down", what=text) for text in fallen(down)]
     rows += [say("split", what=f"{name(k)} — {places(where)}") for k, where in diff["split_new"]]
     rows += [say("still-mixed" if was else "mixed", title=title, what=mixture(lines, where))
              for title, lines, where, was in diff["mixed_new"]]
@@ -609,7 +687,7 @@ def section(project, size=""):
     if marks and not absent:
         out += ["", say("modules", what=row(marks))]
     if old := diff["mixed_old"]:
-        out += spoiler(say("mixed-old", titles=joined([title for title, *_ in old])),
+        out += spoiler(say("mixed-old", titles=", ".join(title for title, *_ in old)),
                        [f"- **{title}**: {mixture(lines, where)}" for title, lines, where, _ in old])
     if old := diff["split_old"]:
         out += spoiler(say("split-old", count=len(old)), [f"- {name(k)} — {places(where)}" for k, where in old[:30]])
@@ -623,11 +701,11 @@ def spoiler(title, rows):
     return ["", f"<details><summary>{title}</summary>\n", *rows, "</details>"]
 
 
-def full_list(table, room):
+def full_list(table, room, columns):
     """Полный список под спойлером — сколько строк поместится."""
     if not table:
         return ""
-    rows = [say("columns"), "|---|---|---|---|"]
+    rows = [columns, "|---|---|---|---|"]
     room -= SPOILER
     for number, row in enumerate(table):
         room -= len(row) + 1
@@ -639,55 +717,92 @@ def full_list(table, room):
 
 
 def not_checked(data):
-    """Чего бот не видел, он говорит сам: его молчание прочтут как «ничего не изменилось»."""
+    """Чего бот не видел, он говорит сам: его молчание прочтут как «ничего не изменилось». → (строка, звать ли ради неё)."""
     texts = [say("outside-broken", pom=p["pom"], why=say(broken(p)[0][1])) for p in data["projects"] if p["auto"] and broken(p)]
     texts += [say("outside", pom=pom) for pom in data["unchecked"]]
-    return say("not-checked", what=row(texts, "; ")) if texts else ""
+    quiet = [say("not-run", what=marked(data["not_run"], 4))] if data["not_run"] else []
+    more, urgent = reading().missed(data["lists"]) if data["lists"] else ([], False)
+    loud = bool(texts) or urgent
+    every = [*texts, *more, *quiet]  # quiet — заодно: сам по себе комментария не заводит
+    return say("not-checked", what=row(every, "; ")) if every else "", loud
 
 
 def row(texts, between=", "):
     return between.join(texts[:MANY]) + (say("more", count=len(texts) - MANY) if len(texts) > MANY else "")
 
 
+class View(NamedTuple):
+    """Один проект любого языка: рамке комментария больше ничего знать не нужно."""
+    title: str
+    text: object  # (правка словами) → есть ли о чём писать, строки текста, строки полного списка
+    total: object  # () → сколько библиотек после правки
+    columns: str  # шапка полного списка
+
+
+def views(data):
+    maven = [View(f"`{p['pom']}`" + (say("extra-project") if p["auto"] else ""), functools.partial(section, p),
+                  lambda p=p: compare(p)["after"], say("columns"))
+             for p in data["projects"] if not (p["auto"] and broken(p))]
+    return maven + (reading().views(data["lists"]) if data["lists"] else [])
+
+
+def edit_size(data):
+    """Правка словами: сколько файлов и строк в них."""
+    sizes = []
+    if data["changed"]:
+        sizes = [say("size", files=count("pom-files", data["changed"]), plus=data["lines"][0], minus=data["lines"][1])]
+    elif data["projects"]:
+        sizes = [say("no-size")]
+    return "; ".join(filter(None, [*sizes, reading().size(data["lists"]) if data["lists"] else ""]))
+
+
 def render(data, run_url="", commit=""):
     """→ (есть ли о чём писать, текст комментария). commit — последний коммит автора PR."""
     link = f" · [{say('run')}]({run_url})" if run_url else ""
     foot = f"\n<sub>{say('foot', what=compared(data, commit))}{link}</sub>\n"
-    size = say("no-size")
-    if data["changed"]:
-        size = say("size", files=count("pom-files", data["changed"]), plus=data["lines"][0], minus=data["lines"][1])
-    missed = not_checked(data)
-    shown = [p for p in data["projects"] if not (p["auto"] and broken(p))]
-    parts, quiet, news = [], [], bool(missed)  # часть — (текст, строки полного списка)
-    if len(shown) == 1:
-        loud, lines, table = section(shown[0], size)
+    size, found, (missed, news) = edit_size(data), views(data), not_checked(data)
+    parts, quiet = [], []  # часть — (текст, строки полного списка, шапка)
+    if len(found) == 1:
+        loud, lines, table = found[0].text(size)
         news = news or loud
-        parts.append(("\n".join([MARKER, say("title"), *lines]) + "\n", table))
+        parts.append(("\n".join([MARKER, say("title"), *lines]) + "\n", table, found[0].columns))
     else:
-        for project in shown:
-            loud, lines, table = section(project)
+        for view in found:
+            loud, lines, table = view.text()
             news = news or loud
             if loud or len(lines) > 1:
-                mark = say("extra-project") if project["auto"] else ""
-                parts.append((f"\n#### `{project['pom']}`{mark}\n" + "\n".join(lines) + "\n", table))
+                parts.append((f"\n#### {view.title}\n" + "\n".join(lines) + "\n", table, view.columns))
             else:
-                quiet.append(f"`{project['pom']}` — {compare(project)['after']}")
-        top = [MARKER, say("title"), say("projects", shown=len(shown), quiet=len(quiet), size=size)]
-        parts.insert(0, ("\n".join(top) + "\n", []))
+                quiet.append(f"{view.title} — {view.total()}")
+        about = say("projects", shown=len(found), quiet=len(quiet), size=size) if found else "" if missed else say("nothing")
+        parts.insert(0, ("\n".join(filter(None, [MARKER, say("title"), about])) + "\n", [], ""))
     calm = say("quiet-projects", what=row(quiet)) if quiet else ""
-    end = "".join(f"\n{text}\n" for text in (calm, missed) if text) + foot
-    room, body = MAX_BODY - len(end), ""
-    for number, (text, _) in enumerate(parts):  # сначала место тексту, полным спискам — что осталось
+    end = "".join(f"\n{text}\n" for text in (calm, missed) if text)
+    room, body = MAX_BODY - len(end) - len(foot), ""
+    for number, (text, *_) in enumerate(parts):  # сначала место тексту, полным спискам — что осталось
         if number and len(text) + SPOILER > room:
             end = f"\n{say('lost-projects', count=len(parts) - number)}\n" + end
             parts = parts[:number]
             break
         room -= len(text) + SPOILER
-    for text, table in parts:
-        below = full_list(table, room + SPOILER)
+    for text, table, columns in parts:
+        below = full_list(table, room + SPOILER, columns)
         room -= max(0, len(below) - SPOILER)
         body += text + below
-    return news, body + end
+    return news, plain(body + end) + foot
+
+
+# То, из чего GitHub делает ссылку или обращение к человеку. Список — на его странице Autolinked references and URLs.
+LINKS = re.compile(r"@|www\.|://|\]\(|#[0-9]|(?<![0-9a-z])(GH-[0-9]|(?=[0-9]*[a-f])[0-9a-f]{7,40}(?![0-9a-z]))", re.I)
+
+
+def plain(body):
+    """Второй замок после проверки полей: ни ссылок, ни @упоминаний. В обратных кавычках GitHub их не ищет, но в строке с
+    <summary> кавычки не действуют."""
+    open_text = "\n".join(line if "<summary>" in line else re.sub(r"`[^`]*`", "", line) for line in body.split("\n"))
+    if found := LINKS.search(open_text):
+        raise BadData(say("bad-value", what=f"«{found[0]}»"))
+    return body
 
 
 # ---------------------------------------------------------------- вторая половина: комментарий
@@ -832,18 +947,23 @@ WORDS = {
     "split-old": ("Different versions in modules, before this edit too: {count}",
                   "Разные версии в модулях — было и до этой правки: {count}"),
     "full-list": ("Full list", "Полный список"),
+    "nothing": ("This pull request has no files the bot reads.", "В этом PR нет файлов, которые бот читает."),
     "columns": ("| library | before | after | where |", "| библиотека | было | стало | куда |"),
     "lost-rows": ("Rows that did not fit: {count}.", "Не поместилось строк: {count}."),
-    "lost-projects": ("Projects that did not fit: {count}.", "Не поместилось проектов: {count}."),
+    "lost-projects": ("Parts that did not fit: {count}.", "Не поместилось частей: {count}."),
     "not-checked": ("⚠️ **Not checked:** {what}.", "⚠️ **Не проверено:** {what}."),
     "outside": ("`{pom}` — this `pom.xml` is not part of the checked builds, its libraries are not listed",
                 "`{pom}` — этот `pom.xml` не входит в проверенные сборки, его библиотек в списке нет"),
+    "not-run": ("{what} — to list these libraries the build has to run, and `mode: single` runs nothing: use two jobs",
+                "{what} — чтобы узнать эти библиотеки, надо запустить сборку, а `mode: single` ничего не запускает: "
+                "нужны две задачи"),
     "outside-broken": ("`{pom}` — not part of the main build, and does not build on its own: {why}",
                        "`{pom}` — не входит в основную сборку, а отдельно не построился: {why}"),
-    "projects": ("Projects checked: {shown}, unchanged: {quiet}. Edit: {size}.",
-                 "Проверено проектов: {shown}, без изменений — {quiet}. Правка: {size}."),
+    "projects": ("Checked: {shown}, unchanged: {quiet}. Edit: {size}.",
+                 "Проверено: {shown}, без изменений — {quiet}. Правка: {size}."),
     "extra-project": (" — a separate project", " — отдельный проект"),
-    "quiet-projects": ("Same libraries: {what}.", "Библиотеки те же: {what}."),
+    "quiet-projects": ("Unchanged (the number is how many are listed): {what}.",
+                       "Без изменений (число — сколько всего в списке): {what}."),
     "foot": ("Verdandi compared {what}", "Бот Verdandi сравнил {what}"),
     "two-commits": ("`{base}` and `{head}`", "`{base}` и `{head}`"),
     "merge": ("`{base}` and its merge with commit `{commit}`", "`{base}` и его слияние с коммитом `{commit}`"),
@@ -854,6 +974,8 @@ WORDS = {
     "log-failed": ("::warning::No “{side}” list ({status}), the log is {log}",
                    "::warning::Список «{side}» не построен ({status}), журнал — {log}"),
     "log-twice": ("{pom}: already checked as part of another build", "{pom}: уже проверен вместе с другой сборкой"),
+    "log-not-run": ("::notice::Files not checked: {count}. They need a run of the build, and this mode runs nothing.",
+                    "::notice::Не проверено файлов: {count}. Ради них надо запускать сборку, а этот режим ничего не запускает."),
     "log-created": ("Comment created", "Комментарий создан"),
     "log-updated": ("Comment updated", "Комментарий обновлён"),
     "log-same": ("Comment is up to date", "Комментарий не изменился"),
@@ -878,6 +1000,11 @@ WORDS = {
     "bad-shape": ("the file cannot be read ({error})", "файл списков не читается ({error})"),
     "bad-pom": ("pom: the path leads outside the repository: {pom}", "pom: путь ведёт за пределы репозитория: {pom}"),
     "no-pom": ("pom: no file named", "pom: не назван ни один файл"),
+    "bad-ecosystem": ("ecosystems: unknown name: {names}", "ecosystems: незнакомое имя: {names}"),
+    "bad-mode": ("::error::mode: there is no “{mode}”; it is one of: {known}",
+                 "::error::mode: такого нет — «{mode}»; бывает: {known}"),
+    "maven-needs-two": ("ecosystems: Maven runs the code of the pull request and needs two jobs: collect and comment",
+                        "ecosystems: Maven исполняет код PR, ему нужны две задачи: collect и comment"),
 }
 language = "en"
 
@@ -888,13 +1015,14 @@ def speak(chosen):
     language = chosen
 
 
-def say(key, **values):
-    return WORDS[key][LANGUAGES.index(language)].format(**values)
+def say(key, words=WORDS, **values):
+    """words — своя таблица у соседнего файла; язык на всех один."""
+    return words[key][LANGUAGES.index(language)].format(**values)
 
 
-def count(key, number):
+def count(key, number, words=WORDS):
     """1 библиотека, 2 библиотеки, 5 библиотек; 1 library, 2 libraries."""
-    forms = WORDS[key][LANGUAGES.index(language)]
+    forms = words[key][LANGUAGES.index(language)]
     if language == "ru":
         tail, tens = number % 10, number % 100
         form = 0 if tail == 1 and tens != 11 else 1 if 2 <= tail <= 4 and not 12 <= tens <= 14 else 2
@@ -904,25 +1032,35 @@ def count(key, number):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Which Maven libraries actually changed in this pull request")
+    parser = argparse.ArgumentParser(description="Which libraries actually changed in this pull request")
     commands = parser.add_subparsers(dest="command", required=True)
     first = commands.add_parser("collect", help="list the libraries before and after (runs Maven)")
     first.add_argument("--repo", default=".")
     first.add_argument("--base", default="HEAD^1", help="what to compare with; for a pull request, the first parent of the merge")
     first.add_argument("--pom", default="pom.xml", help="root pom.xml; several are separated by commas or line breaks")
     first.add_argument("--mvn", default="mvn")
+    first.add_argument("--ecosystems", default="auto", help="auto, or a list: maven, npm")
+    first.add_argument("--read-only", action="store_true", help="run nothing from the pull request: so no Maven")
     first.add_argument("--timeout", type=int, default=600, help="seconds for one dependency tree")
     first.add_argument("--out", required=True)
     second = commands.add_parser("comment", help="check the lists and write the comment")
     second.add_argument("--data", required=True)
     second.add_argument("--when", choices=("changes", "always"), default="changes")
     second.add_argument("--login", default="github-actions[bot]")
-    for command in (first, second):
+    third = commands.add_parser("stop", help="say that this mode does not exist, and fail")
+    third.add_argument("--mode", required=True)
+    for command in (first, second, third):
         command.add_argument("--language", choices=LANGUAGES, default=LANGUAGES[0])
     args = parser.parse_args(argv)
     speak(args.language)
+    if args.command == "stop":
+        print(say("bad-mode", mode=shown_path(args.mode) if args.mode else "", known=", ".join(MODES)))
+        return 1
     return collect(args) if args.command == "collect" else comment(args)
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="backslashreplace")  # в журнал попадают имена файлов, а они бывают любыми
+    sys.modules["verdandi"] = sys.modules[__name__]  # sverka.py должен позвать этот же экземпляр, а не второй: язык у них один
     sys.exit(main())
