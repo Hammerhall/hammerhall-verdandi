@@ -62,8 +62,8 @@ mudou, o bot fica quieto.
 | 🔀 **Versões diferentes** | a mesma biblioteca com duas versões, em módulos diferentes |
 | 🧩 **Famílias fora de sincronia** | metade do Jackson na 2.21 e metade na 2.18, uma mistura que nem os autores testaram |
 | ⚠️ **Grandes saltos** | o primeiro número da versão mudou: 5.2.1 → 6.0.0 |
-| 🚨 **Mesma versão, outro conteúdo** | a versão é a mesma, mas o checksum ou a origem mudou (npm) |
-| ⚙️ **Código na instalação** | um pacote agora executa um script ao ser instalado (npm) |
+| 🚨 **Mesma versão, outro conteúdo** | a versão é a mesma, mas o checksum, o commit ou a origem mudou (npm, Python, GitHub Actions) |
+| ⚙️ **Código na instalação** | um pacote agora executa código próprio ao ser instalado (npm, Python) |
 | ➕ **O que entrou e o que saiu** | o que chegou, o que veio junto e o que foi embora |
 | 📦 **Onde vai parar** | no seu produto, ou só nos testes e no desenvolvimento |
 
@@ -123,7 +123,9 @@ Para remover o bot, apague o arquivo.
 |---|---|
 | **Maven** | já funciona |
 | **npm**: TypeScript e JavaScript | já funciona, [veja a página dedicada](docs/npm.md) |
-| **Python**, GitHub Actions, scripts | planejado |
+| **Python**: uv, Poetry, Pipenv, pip | já funciona, [veja a página dedicada](docs/python.md) |
+| **GitHub Actions**: `uses:` nos workflows | já funciona, [veja a página dedicada](docs/github-actions.md) |
+| Scripts | planejado |
 
 Além disso, o Verdandi está aprendendo a abrir sozinho pull requests de atualização, agrupando o que deve andar junto.
 
@@ -137,8 +139,8 @@ Além disso, o Verdandi está aprendendo a abrir sozinho pull requests de atuali
 - **Versão fixada.** O bot é chamado pelo SHA completo de um commit, e o mesmo vale para as duas actions que ele usa.
 
 Ele ainda é novo, mas já contamos com ele, e os resultados foram conferidos: em projetos reais, as listas batem linha por linha
-com `mvn dependency:tree`, e no npm os nomes e as versões batem com `npm query`. O que mudou de uma versão para outra está no
-[changelog](CHANGELOG.md).
+com `mvn dependency:tree`, e os nomes e as versões batem, no npm, com `npm query` e, no uv, com `uv export`. O que mudou de uma
+versão para outra está no [changelog](CHANGELOG.md).
 
 ## Documentação
 
@@ -148,6 +150,8 @@ Estas páginas existem apenas em inglês e em russo.
 |---|---|
 | [Configurações](docs/settings.md) | todas as configurações, vários builds em um só repositório, novas versões, como executar por conta própria |
 | [npm](docs/npm.md) | o que ele procura no `package-lock.json` e como adicioná-lo com um único job |
+| [Python](docs/python.md) | o mesmo para `uv.lock`, `poetry.lock`, `Pipfile.lock`, `pylock.toml` e `requirements.txt` |
+| [GitHub Actions](docs/github-actions.md) | tags, SHAs e donos em `uses:`, e o que não dá para saber sem perguntar ao GitHub |
 | [Por que dois jobs](docs/two-jobs.md) | o que cada job pode fazer e no que o bot não confia |
 | [Famílias fora de sincronia](docs/families.md) | as vinte famílias que ele conhece e o que ele considera normal |
 | [Limites](docs/limits.md) | o que o bot não vê e quanto custa uma execução |

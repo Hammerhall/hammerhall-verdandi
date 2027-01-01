@@ -21,7 +21,8 @@ FORMATS = (2, 3)  # 1 is npm 5 and 6: it has no packages section
 READS = "`lockfileVersion` 2, 3 (npm 7+)"
 USUAL = "registry"
 AREAS = ("product", "dev")
-TREE = True
+WHOLE = False
+BESIDE = {}  # direct dependencies, and who asks for whom, are in the file itself
 WORDS = {}  # the common ones will do: npm is what "packages from a registry" means
 # Real files stay below this: big projects have thousands of packages, places up to 110 characters, searches up to a million.
 MAX_PACKAGES, MAX_PLACE = 200_000, 1000
@@ -57,9 +58,21 @@ def breaking(old, new):
     return line(old) != line(new)
 
 
+def lower(old, new):
+    return order(new) < order(old)
+
+
+def exact(version):
+    return bool(version)
+
+
 def family(name):
     """Packages of one @scope with the same jump read as one event."""
     return name.partition("/")[0] + "/" if name.startswith("@") else ""
+
+
+def twin(name):
+    return ""  # @types/node and node are different packages, not one from two owners
 
 
 # ---------------------------------------------------------------- reading the file
@@ -149,7 +162,7 @@ def spot_of(place):
     return "" if (clean := posixpath.normpath(place)) == "." else clean
 
 
-def read(data):
+def read(data, path="", beside=None):
     """Bytes of the file → records and direct dependencies, or a word saying why not."""
     try:
         lock = json.loads(data.decode("utf-8-sig"))
@@ -184,7 +197,7 @@ def read(data):
             if spot and copies[spot]["kind"] != "folder":
                 direct.append({"from": place or ".", "as": asked, "name": copies[spot]["name"],
                                "version": copies[spot]["version"], "spot": spot})
-    return {"copies": copies, "direct": direct, "own": len(own), "packages": packages}
+    return {"copies": copies, "direct": direct, "own": len(own), "tree": True, "loose": {}, "nested": [], "packages": packages}
 
 
 def brought(tree, first):

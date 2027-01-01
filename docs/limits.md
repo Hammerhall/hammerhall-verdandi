@@ -11,7 +11,8 @@
 - **Enforcer bans.** The tree is built without them; the bot will show a banned library, and Enforcer will turn the build red.
 - **Languages it has not learnt yet.** The [README](../README.md#what-it-can-read) says which ones it reads today.
 
-A few more notes, all about Maven; npm has [its own](npm.md#what-it-does-not-see):
+A few more notes, all about Maven; [npm](npm.md#what-it-does-not-see), [Python](python.md#what-it-does-not-see) and [GitHub
+Actions](github-actions.md#what-it-does-not-see) have their own:
 
 - “Via” is the one path Maven picked. There may be more.
 - “In the product” means scopes `compile` and `runtime`, except `optional`. The bot did not look inside the finished jar.
@@ -28,4 +29,5 @@ already downloaded. With an empty cache it takes longer: Maven downloads the `po
 and tests are not run.
 
 In a private repository GitHub counts minutes: every job is at least one, so a run of the bot is at least two.
-For npm nothing is downloaded, a file of forty thousand lines takes a second or two, and [one job](npm.md#add-it) is enough.
+For the other languages nothing is downloaded, a file of forty thousand lines takes a second or two, and [one job](npm.md#add-it) is
+enough.

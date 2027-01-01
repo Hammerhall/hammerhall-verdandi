@@ -4,8 +4,8 @@
 
 | setting | default | what it is for |
 |---|---|---|
-| `mode` | — | `collect` in the first job, `comment` in the second; `single` — everything in one job, if nothing has to be run: [npm](npm.md). With any other word the check is red |
-| `ecosystems` | `auto` | `auto` — look at the files of the pull request; or a list, one per line: `maven`, `npm` |
+| `mode` | — | `collect` in the first job, `comment` in the second; `single` — everything in one job, if nothing has to be run: [npm](npm.md), [Python](python.md), [GitHub Actions](github-actions.md). With any other word the check is red |
+| `ecosystems` | `auto` | `auto` — look at the files of the pull request; or a list, one per line: `maven`, `npm`, `pip`, `uv`, `github-actions`. The names are the ones of Dependabot |
 | `language` | `en` | `en` or `ru`: the comment and the messages in the log. Set the same in both jobs |
 | `comment-when` | `changes` | `always` — write even when no library changed |
 | `pom` | `pom.xml` | Maven: the root `pom.xml`; if there are several separate builds, a list with one path per line |
@@ -31,8 +31,9 @@ can be moved to another commit, and then you would run code nobody has looked at
 
 ## Which languages it looks at
 
-With `ecosystems: auto` the bot reads what the pull request changed: Maven files, npm files, or both. There is still one comment,
-and each file has its own part in it. Maven does not start if only npm files changed. With `ecosystems: maven` the bot looks
+With `ecosystems: auto` the bot reads what the pull request changed: Maven, npm, Python, GitHub Actions, or all of them. There is
+still one comment, and each file has its own part in it; the workflow files share one. Maven does not start if its files did not
+change. With `ecosystems: maven` the bot looks
 at Maven only and does not even open the code of the other languages.
 
 GitHub wakes the bot by the `paths` line of your workflow file: add the files of a language there too, or drop `paths`

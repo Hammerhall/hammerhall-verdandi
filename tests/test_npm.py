@@ -7,11 +7,9 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 from pathlib import Path
-from typing import ClassVar
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -19,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import comparison
 import test_verdandi as common
 import verdandi as bot
-from ecosystems import KINDS, npm
+from ecosystems import KINDS, npm, python
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = "https://registry.npmjs.org"
@@ -221,7 +219,7 @@ class Reading(unittest.TestCase):
     def test_each_language_has_everything_the_common_part_asks_for(self):
         for kind, language in KINDS.items():
             for what in ("TITLE", "FILES", "NOT_YET", "READS", "NAME", "VERSION", "order", "breaking", "family", "read",
-                         "brought", "USUAL", "AREAS", "TREE", "WORDS"):
+                         "brought", "USUAL", "AREAS", "WORDS", "WHOLE", "BESIDE", "lower", "exact", "twin"):
                 self.assertTrue(hasattr(language, what), (kind, what))
             self.assertRegex(kind, r"^[a-z][a-z-]*$")
             self.assertIn(language.USUAL, comparison.PLACES)
@@ -437,6 +435,9 @@ class Alarms(unittest.TestCase):
         self.assertIn("🚨 Версия та же, **коммит другой**: `a` 1.0.0 `aaaaaaaa` → `bbbbbbbb`", self.one(side("a"), side("b"))[1])
         branch = package("a", "1.0.0", resolved="git+ssh://git@github.com/someone/a.git#branch", integrity=None)
         self.assertIn("❔ Пропала контрольная сумма", self.one(side("a"), branch)[1])
+        kept = package("a", "1.0.0", resolved=side("a")["resolved"])  # npm does not check the sum of a Git package (10.9)
+        self.assertIn("**источник другой**: `registry.npmjs.org` → Git `github.com/someone/a`, сверить суммы нельзя",
+                      self.one(package("a", "1.0.0"), kept)[1])
         same = package("a", "1.0.0", resolved=side("a")["resolved"])  # npm repacks an archive from Git every time
         self.assertNotIn("🚨", self.one(same, {**same, "integrity": checksum("x")})[1])
         nested = {"b": package("b", "1.0.0", ["a"]), "node_modules/b/node_modules/a": side("b")}
@@ -609,10 +610,10 @@ class BadSamples(unittest.TestCase):
     def test_every_field_of_a_package(self):
         record = self.good["lists"]["projects"][0]["sides"]["after"]["packages"][0]
         self.assertEqual(set(record), {"name", "version", "area", "kind", "address", "sums", "script", "direct", "via",
-                                       "aliases"})
+                                       "aliases", "used"})
         for field in record:
             for value in self.BAD:
-                if field in ("sums", "aliases"):
+                if field in ("sums", "aliases", "used"):
                     value = [value]
                 with self.subTest(field=field, value=str(value)[:20]):
                     self.refused(lambda p, field=field, value=value: p["sides"]["after"]["packages"][0].update({field: value}))
@@ -620,15 +621,20 @@ class BadSamples(unittest.TestCase):
     def test_every_other_field(self):
         for value in self.BAD:
             with self.subTest(value=str(value)[:20]):
-                for index in range(4):
+                for index in range(3):
                     self.refused(lambda p, i=index, v=value: p["sides"]["after"]["direct"][0].__setitem__(i, v))
                 self.refused(lambda p, v=value: p["known"].update(addresses=[v]))
                 self.refused(lambda p, v=value: p["known"].update(names=[v]))
                 self.refused(lambda p, v=value: p["known"].update(sums=v))
                 self.refused(lambda p, v=value: p.update(ecosystem=v))
+                for field in ("tree", "loosened", "loose", "nested"):
+                    self.refused(lambda p, f=field, v=value: p.update({f: v if f in ("tree", "loosened") else [v]}))
+                for versions in (value, [value]):
+                    if versions != []:
+                        self.refused(lambda p, v=versions: p["sides"]["after"]["direct"][0].__setitem__(3, v))
                 self.refused(lambda p, v=value: p["sides"]["after"].update(status=v))
                 if value != 5:
-                    for field in ("same", "odd"):
+                    for field in ("same", "odd", "files"):
                         self.refused(lambda p, f=field, v=value: p.update({f: v}))
                     self.refused(lambda p, v=value: p.update(lines=[v, 1]))
                     self.refused(lambda p, v=value: p["sides"]["after"].update(own=v))
@@ -638,7 +644,7 @@ class BadSamples(unittest.TestCase):
     def test_nothing_in_the_file_breaks_the_second_job(self):
         """What the bot does not understand it refuses, in words, not by crashing halfway."""
         for change in (lambda p: p["sides"]["after"]["packages"][0].update(version=comparison.ODD),
-                       lambda p: p["sides"]["after"]["direct"][0].__setitem__(3, comparison.ODD),
+                       lambda p: p["sides"]["after"]["direct"][0].__setitem__(3, [comparison.ODD]),
                        lambda p: p.update(lines=[10**20, 1]), lambda p: p.update(same=10**20)):
             self.refused(change)
         good = common.lists({".": common.module("app", common.dep("org.lib:a", "1"))}, {".": common.module("app")})
@@ -703,7 +709,7 @@ class Languages(unittest.TestCase):
 
     def test_every_phrase_exists_in_both_languages_and_is_used(self):
         code = (ROOT / "comparison.py").read_text(encoding="utf-8")
-        logic = code[:code.index("WORDS = {")] + str([comparison.PLACES, npm.AREAS])
+        logic = code[:code.index("WORDS = {")] + str([comparison.PLACES, python.AREAS])
         for key, (english, russian) in comparison.WORDS.items():
             with self.subTest(key):
                 many = isinstance(english, tuple)
@@ -912,93 +918,6 @@ class Collect(common.Collect):
         self.assertIn("`a` 1.0.0 → 1.1.0", (self.root / "summary.md").read_text(encoding="utf-8"))
         # comparison.py speaks the same language as verdandi.py
         self.assertNotRegex((self.root / "summary.md").read_text(encoding="utf-8"), Languages.CYRILLIC)
-
-
-class Steps:
-    """A made-up third language, GitHub actions: no registry, nothing brought along; they live in Git, a commit is the sum."""
-    TITLE, READS = "GitHub Actions", "uses:"
-    FILES, NOT_YET = (".github/workflows/*.yml",), ()
-    NAME, VERSION = re.compile(r"[\w.-]+/[\w./-]+", re.A), re.compile(r"v[0-9]+(\.[0-9]+)*", re.A)
-    USUAL, AREAS, TREE = "git", ("all",), False
-    WORDS: ClassVar[dict] = {
-        "packages": (("{} action", "{} actions"), ("{} действие", "{} действия", "{} действий")),
-        "columns": ("| action | before | after | |", "| действие | было | стало | |"),
-        "same": ("Same actions: {count}{size}.", "Действия те же: {count}{size}."),
-        "outside": ("- 🔗 **Not from GitHub**, {place}: {what}", "- 🔗 **Не с GitHub**, {place}: {what}"),
-        "unsigned": ("- ❔ By a tag, not by a SHA ({count}): {what}", "- ❔ По метке, а не по SHA ({count}): {what}"),
-        "rest": ("**The rest{area}:** {what}", "**Остальные{area}:** {what}")}
-
-    @staticmethod
-    def order(version):
-        return [int(n) for n in version[1:].split(".") if n]
-
-    @classmethod
-    def breaking(cls, old, new):
-        return cls.order(old)[:1] != cls.order(new)[:1]
-
-    @staticmethod
-    def family(name):
-        return name.partition("/")[0] + "/"
-
-    @staticmethod
-    def read(data):
-        copies = {}
-        for name, ref, version in re.findall(r"uses: (\S+)@(\S+)(?: # (\S+))?", data.decode()):
-            place = ("url", "example.test") if name.startswith("docker/") else ("git", "github.com")
-            copies[f"{len(copies)}"] = {
-                "name": name, "version": version or ref, "area": "all", "kind": place[0], "address": place[1],
-                "sums": [f"git-{ref}"] if len(ref) == 40 else [], "script": False, "alias": ""}
-        return {"copies": copies, "own": 1, "direct": [
-            {"from": ".", "as": copy["name"], "name": copy["name"], "version": copy["version"], "spot": spot}
-            for spot, copy in copies.items()]}
-
-    @staticmethod
-    def brought(tree, first):
-        return {}
-
-
-class ThirdLanguage(unittest.TestCase):
-    """A new language is a file and a row in the table: no changes to comparison.py, verdandi.py, their words or fields."""
-    ALIEN = re.compile(r"пакет|реестр|прям|продукт|разработ|следом|установк|npm|библиотек|проект", re.I)
-
-    def body(self, before, after):
-        def side(steps):
-            return "".join(f"      - uses: {step}\n" for step in steps)
-        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(KINDS, {"github-actions": Steps}):
-            repo = Path(folder, "repo")
-            (repo / ".github" / "workflows").mkdir(parents=True)
-            for steps in (before, after):
-                (repo / ".github" / "workflows" / "ci.yml").write_text(side(steps))
-                for words in (("init", "-q"), ("add", "-A"), ("commit", "-qm", "x")):
-                    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.test", *words],
-                                   check=True)
-            with contextlib.redirect_stdout(io.StringIO()):
-                bot.main(["collect", "--repo", str(repo), "--out", folder, "--ecosystems", "github-actions", "--language", "ru"])
-            return bot.render(bot.load(Path(folder, "lists.json")))[1]
-
-    def test_it_speaks_its_own_words(self):
-        a, b, c = "a" * 40, "b" * 40, "c" * 40
-        body = self.body([f"someone/one@{a} # v1.0.0", f"someone/two@{a} # v1.0.0", f"someone/three@{a} # v2.0.0",
-                          f"someone/old@{a} # v1"],
-                         [f"someone/one@{b} # v1.1.0", f"someone/two@{b} # v2.0.0", f"someone/three@{c} # v2.0.0",
-                          "someone/tag@v3", f"docker/x@{a} # v1"])
-        for line in ("**Сменили версию: 2 из 4 · добавлено 2 · убрано 1 · понижено 0**\n\nПравка: GitHub Actions — 1 файл, +5 ",
-                     "🚨 Версия та же, **коммит другой**: `someone/three` v2.0.0 `aaaaaaaa` → `cccccccc`",
-                     "🔗 **Не с GitHub**, архив `example.test`: `docker/x` v1", "❔ По метке, а не по SHA (1): `someone/tag` v3",
-                     "⚠️ Большой скачок, совместимость не обещана: `someone/two` v1.0.0 → v2.0.0", "➖ Убрано: `someone/old` v1",
-                     "**Остальные:** `someone/one` v1.0.0 → v1.1.0", "| `someone/one` | v1.0.0 | v1.1.0 | — |"):
-            self.assertIn(line, body)
-        self.assertEqual(body.count("🔗"), 1)  # Git is the usual place for actions
-        self.assertNotRegex(body, self.ALIEN)
-
-    def test_one_file_two_languages(self):
-        with mock.patch.dict(KINDS, {"github-actions": Steps}):
-            raw = lists(("ci.yml", solo("1.0.0"), solo("1.1.0")))
-            sides = {side: f"uses: someone/one@v{n}".encode() for side, n in (("before", 1), ("after", 2))}
-            raw["lists"]["projects"].append(comparison.read_project("github-actions", "ci.yml", [1, 1], sides))
-            body = bot.render(common.loaded(raw))[1]
-        self.assertIn("#### `ci.yml` — npm\n", body)
-        self.assertIn("#### `ci.yml` — GitHub Actions\n", body)
 
 
 class Mode(unittest.TestCase):

@@ -206,6 +206,18 @@ class ManyModules(unittest.TestCase):
         _, body = text(lists(before, after))
         self.assertIn("Сменили версию: 1 из 1", body)
 
+    def test_equal_versions_do_not_trade_places(self):
+        """1 and 1.0 are one version in two spellings: neither their order nor the number of edits may change from run to run."""
+        one = ["1", "1.0", "1.0.0", "1.0.0.0", "1.0.0.Final", "1.Final"]
+        self.assertEqual({bot.compare_versions(one[0], version) for version in one}, {0})
+        before, after, renamed = ({f"{name}{i}": module(f"{name}{i}", dep("org.lib:io", version or spelled))
+                                   for i, spelled in enumerate(one)} for name, version in (("m", "0.9"), ("m", ""), ("n", "")))
+        self.assertIn(f"`org.lib:io` 0.9 → {', '.join(one)}", text(lists(before, after))[1])
+        self.assertIn("Библиотеки те же: 1 до правки и 1 после, версии совпали", text(lists(after, renamed))[1])
+        family = [dep(f"com.fasterxml.jackson.core:{name}", version) for name, version in (
+            ("jackson-core", "2.18.1"), ("a", "2.21"), ("b", "2.21.0"), ("c", "2.21.0.0"), ("d", "2.21.0.Final"))]
+        self.assertIn("2.21.0.Final, 2.21.0.0, 2.21.0, 2.21 — ", text(lists({}, {".": module("app", *family)}))[1])
+
     def test_new_module_with_same_libraries_is_quiet(self):
         before = {"app": module("app", dep("org.lib:a", "1.0"))}
         after = {"app": module("app", dep("org.lib:a", "1.0")), "web": module("web", dep("org.lib:a", "1.0"))}

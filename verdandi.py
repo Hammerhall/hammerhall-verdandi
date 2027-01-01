@@ -38,7 +38,7 @@ from typing import NamedTuple
 PLUGIN = "org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree"
 MARKER = "<!-- verdandi -->"
 MODES = ("collect", "comment", "single")  # the mode setting; any other word is reported by the first step in action.yml
-FORMAT = 3
+FORMAT = 4
 MAX_JSON = 20 * 1024 * 1024
 MAX_NUMBER = 10**9  # nobody has more lines or packages than this
 MAX_BODY = 60_000  # GitHub allows 65,536 characters
@@ -361,6 +361,11 @@ def drop_zeros(key):
     return key
 
 
+def in_order(found):
+    """From the oldest to the newest. 1 and 1.0 are equal: their spelling decides, or they would trade places from run to run."""
+    return sorted(found, key=lambda version: (version_key(version), version))
+
+
 def compare_versions(left, right):
     a, b = version_key(left), version_key(right)
     empty = (1, 0, "")  # 1.0 is newer than 1.0-rc1 but older than 1.0.1 and 1.0-sp1
@@ -472,7 +477,7 @@ def by_library(modules, own):
 
 
 def versions(uses):
-    return sorted({use[0] for use in uses.values()}, key=version_key)
+    return in_order({use[0] for use in uses.values()})
 
 
 def compare(project):
@@ -557,7 +562,7 @@ def places(where):
 
 def mixture(lines, where):
     """2.21.4 — `databind`; 2.18.6 — `core`, `jsr310` (in `app`)"""
-    parts = [f"{joined(sorted(found, key=version_key, reverse=True))} — {marked(sorted(artifacts), 5)}"
+    parts = [f"{joined(in_order(found)[::-1])} — {marked(sorted(artifacts), 5)}"
              for _, (found, artifacts) in sorted(lines.items(), reverse=True)]
     return "; ".join(parts) + (say("in-modules", modules=marked(where, 4)) if where else "")
 
@@ -1040,7 +1045,7 @@ def main(argv=None):
     first.add_argument("--base", default="HEAD^1", help="what to compare with; for a pull request, the first parent of the merge")
     first.add_argument("--pom", default="pom.xml", help="root pom.xml; several are separated by commas or line breaks")
     first.add_argument("--mvn", default="mvn")
-    first.add_argument("--ecosystems", default="auto", help="auto, or a list: maven, npm")
+    first.add_argument("--ecosystems", default="auto", help="auto, or a list: maven, npm, pip, uv, github-actions")
     first.add_argument("--read-only", action="store_true", help="run nothing from the pull request: so no Maven")
     first.add_argument("--timeout", type=int, default=600, help="seconds for one dependency tree")
     first.add_argument("--out", required=True)

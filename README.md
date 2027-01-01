@@ -60,8 +60,8 @@ the bot stays silent.
 | 🔀 **Different versions** | one library, two versions in different modules |
 | 🧩 **Families out of step** | half of Jackson at 2.21 and half at 2.18, a mix its authors never tested |
 | ⚠️ **Big jumps** | the first version number changed: 5.2.1 → 6.0.0 |
-| 🚨 **Same version, other contents** | the version stayed, the checksum or the source did not (npm) |
-| ⚙️ **Code at install** | a package now runs a script when it is installed (npm) |
+| 🚨 **Same version, other contents** | the version stayed, the checksum, the commit or the source did not (npm, Python, GitHub Actions) |
+| ⚙️ **Code at install** | a package now runs its own code when it is installed (npm, Python) |
 | ➕ **New and gone** | what came in, what it brought along, what went away |
 | 📦 **Where it lands** | in your product, or only in tests and development |
 
@@ -121,7 +121,9 @@ To remove the bot, delete the file.
 |---|---|
 | **Maven** | works today |
 | **npm**: TypeScript and JavaScript | works today, [one page about it](docs/npm.md) |
-| **Python**, GitHub Actions, scripts | planned |
+| **Python**: uv, Poetry, Pipenv, pip | works today, [one page about it](docs/python.md) |
+| **GitHub Actions**: `uses:` in workflows | works today, [one page about it](docs/github-actions.md) |
+| Scripts | planned |
 
 Next to that, Verdandi is learning to open update pull requests itself, in groups that belong together.
 
@@ -135,7 +137,8 @@ Next to that, Verdandi is learning to open update pull requests itself, in group
 - **Pinned.** The bot is called by a full commit SHA, and so are the two actions it uses.
 
 It is young, but we already rely on it, and it is checked: on real projects its lists match `mvn dependency:tree` line by line,
-and for npm the names and versions match `npm query`. What changed from release to release is in the [changelog](CHANGELOG.md).
+and for npm the names and versions match `npm query`, for uv those of `uv export`. What changed from release
+to release is in the [changelog](CHANGELOG.md).
 
 ## Documentation
 
@@ -143,6 +146,8 @@ and for npm the names and versions match `npm query`. What changed from release 
 |---|---|
 | [Settings](docs/settings.md) | all settings, several builds in one repository, new releases, running it yourself |
 | [npm](docs/npm.md) | what it looks for in `package-lock.json`, and how to add it with a single job |
+| [Python](docs/python.md) | the same for `uv.lock`, `poetry.lock`, `Pipfile.lock`, `pylock.toml` and `requirements.txt` |
+| [GitHub Actions](docs/github-actions.md) | tags, SHAs and owners in `uses:`, and what cannot be known without asking GitHub |
 | [Why two jobs](docs/two-jobs.md) | what each job may do, and what the bot does not trust |
 | [Families out of step](docs/families.md) | the twenty families it knows, and what it takes for normal |
 | [Limits](docs/limits.md) | what the bot does not see, and what a run costs |

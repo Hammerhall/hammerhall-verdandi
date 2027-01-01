@@ -87,7 +87,7 @@ say; if the pull request touches Maven files too, the bot writes that it did not
 | setting | default | what for |
 |---|---|---|
 | `mode` | — | `single` — everything in one job; or `collect` and `comment` in two |
-| `ecosystems` | `auto` | `auto` — look at the files of the pull request; or a list: `maven`, `npm` |
+| `ecosystems` | `auto` | `auto` — look at the files of the pull request; or a list: `maven`, `npm` and [others](settings.md#which-languages-it-looks-at) |
 
 ## What it does not see
 
