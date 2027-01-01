@@ -5,6 +5,18 @@
 Dates and SHAs are on the [releases page](https://github.com/Hammerhall/hammerhall-verdandi/releases). Put the full SHA of a
 release into your workflow, not the tag: a tag can be moved, a SHA cannot.
 
+## v0.2.1
+
+The bot works exactly as before; what changed is how the code reads. Inside, many names were Russian words in Latin letters, and the
+comments were in Russian. Now all of it is in English: files, names, comments and tests.
+
+- The README now says why the bot is built this way, with links to the [Hammerhall Ledger](https://hammerhall.io/en/ledger), and how the
+  project lives: in active use at Hammerhall, developed by one author at a calm pace.
+- If you link to files of this repository: `sverka.py` is now `comparison.py`, `yazyki` is `ecosystems`, `testy` is `tests`, `primer` is
+  `example`.
+- The settings, the comment and the file handed from job to job are the same. There is no hurry to take this release; when you do,
+  put the same new SHA in both `uses:` lines, as always.
+
 ## v0.2.0
 
 The second language: **npm**, that is TypeScript and JavaScript projects.
@@ -30,7 +42,7 @@ for npm, add `'**/package-lock.json'` to `paths` in your workflow file.
 The code of the bot is the same as in v0.1.0.
 
 - A new README, short and with pictures. The details moved to [docs](docs/settings.md).
-- How to take part: [CONTRIBUTING.md](CONTRIBUTING.md) and forms for issues. We answer, but very slowly.
+- How to take part: [CONTRIBUTING.md](CONTRIBUTING.md) and forms for issues.
 
 ## v0.1.1
 
@@ -60,6 +72,18 @@ If you called the bot by the SHA of a commit before v0.1.0:
 Даты и SHA — на [странице выпусков](https://github.com/Hammerhall/hammerhall-verdandi/releases). В свой файл подключения ставьте
 полный SHA выпуска, а не метку: метку можно передвинуть, SHA — нет.
 
+## v0.2.1 — по-русски
+
+Бот работает точно так же; изменилось то, как читается код. Внутри многие имена были русскими словами латиницей, а комментарии —
+на русском. Теперь всё это по-английски: файлы, имена, комментарии и тесты.
+
+- В README теперь сказано, почему бот так устроен, со ссылками на [Hammerhall Ledger](https://hammerhall.io/ledger), и как живёт
+  проект: активно используется внутри Hammerhall, развивает его один автор, в спокойном ритме.
+- Если вы ссылаетесь на файлы репозитория: `sverka.py` теперь `comparison.py`, `yazyki` — `ecosystems`, `testy` — `tests`, `primer` —
+  `example`.
+- Настройки, комментарий и файл, который задачи передают друг другу, прежние. Спешить с этим выпуском незачем; когда возьмёте,
+  поставьте, как всегда, один и тот же новый SHA в обеих строках `uses:`.
+
 ## v0.2.0 — по-русски
 
 Второй язык: **npm**, то есть проекты на TypeScript и JavaScript.
@@ -84,7 +108,7 @@ If you called the bot by the SHA of a commit before v0.1.0:
 Код бота тот же, что в v0.1.0.
 
 - Новый README, короткий и с картинками. Подробности переехали в [docs](docs/ru/settings.md).
-- Как участвовать: [CONTRIBUTING.md](CONTRIBUTING.md#как-участвовать) и формы для задач. Отвечаем, но очень нескоро.
+- Как участвовать: [CONTRIBUTING.md](CONTRIBUTING.md#как-участвовать) и формы для задач.
 
 ## v0.1.1 — по-русски
 

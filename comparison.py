@@ -1,11 +1,11 @@
-"""Verdandi, общее для языков, у которых список пакетов уже лежит в файле: достать «до» и «после» из Git, проверить, сравнить,
-рассказать. Здесь ничего не запускается: ни кода проекта, ни менеджера пакетов.
+"""Verdandi, the common part for languages whose list of packages already sits in a file: take "before" and "after" from Git,
+check, compare, tell. Nothing runs here: neither the code of the project nor a package manager.
 
-О самих языках этот файл ничего не знает: они в папке yazyki, и там же сказано, что нужно от нового.
+This file knows nothing about the languages themselves: they are in the ecosystems folder, which also says what a new one needs.
 
-Запись: name, version, area (куда попадает; какие места бывают, говорит язык), kind и address (откуда взят), sums (контрольные
-суммы), script (запускает ли код при установке), direct (назван ли в самом проекте), via (какой прямой зависимостью приведён),
-aliases (под какими чужими именами стоит). Одна и та же версия в десяти папках — одна запись.
+A record: name, version, area (where the package ends up; the language says which areas there are), kind and address (where it is
+taken from), sums (checksums), script (does it run code when installed), direct (is it named in the project itself), via (which
+direct dependency brought it), aliases (other names it is installed under). One version in ten folders is one record.
 """
 from __future__ import annotations
 
@@ -17,30 +17,30 @@ import time
 from collections import Counter, defaultdict
 
 import verdandi as base
-from yazyki import KINDS
+from ecosystems import KINDS
 
 MAX_FILE = 60 * 1024 * 1024
-MAX_READ = 200 * 1024 * 1024  # на все файлы PR вместе
-MAX_LISTS = 15 * 1024 * 1024  # на все проекты: вторая задача не примет файл больше 20 МБ
+MAX_READ = 200 * 1024 * 1024  # for all files of the pull request together
+MAX_LISTS = 15 * 1024 * 1024  # for all projects: the second job refuses a file over 20 MB
 MAX_PROJECTS = 100
-COUNT_SECONDS = 30  # на подсчёт строк во всех файлах
-MAX_TEXT = 40_000  # знаков на строки всех проектов; остальное — место полным спискам
-FEW, SOME = 6, 12  # сколько пакетов называть в одной строке
+COUNT_SECONDS = 30  # for counting lines in all the files
+MAX_TEXT = 40_000  # characters for the lines of all projects; the rest of the room is for the full lists
+FEW, SOME = 6, 12  # how many packages to name in one line
 ADDRESS = re.compile(r"[A-Za-z0-9._/:@~+*\-]{1,200}")
-ODD = "?"  # на месте этого — особые знаки; дословно их не передаём и не показываем
+ODD = "?"  # stands for special characters: they are never passed on or shown as they are
 SUM = re.compile(r"[a-z0-9]{2,8}-[A-Za-z0-9+/=]{1,140}")
-STRENGTH = ("md5", "sha1", "sha256", "sha384", "sha512", "git")  # от слабой суммы к сильной
+STRENGTH = ("md5", "sha1", "sha256", "sha384", "sha512", "git")  # from the weakest checksum to the strongest
 PLACES = ("registry", "git", "url", "file", "folder", "bundle", "unknown")
-NOWHERE = ("bundle", "unknown")  # приехал внутри другого пакета; откуда — в файле не сказано
-FOREIGN = {"node_modules"}  # папки с чужими пакетами: файлы внутри них — не наши
+NOWHERE = ("bundle", "unknown")  # bundle: came inside another package; unknown: the file does not say where from
+FOREIGN = {"node_modules"}  # folders with other people's packages: files inside them are not ours
 UNREAD = {"format", "unreadable", "too-big", "too-many"}
 
-# ---------------------------------------------------------------- первая половина: прочитать
+# ---------------------------------------------------------------- first half: reading
 
 
 def touched(repo, old, new, kinds):
-    """Файлы со списками, которые изменил PR: [(язык, путь, было, стало)]; стороны — (режим, SHA содержимого) или None.
-    Вместо языка None — такой файл он видит, но читать пока не умеет."""
+    """Files with lists that the pull request changed: [(language, path, before, after)]; a side is (mode, SHA) or None.
+    None instead of a language: the bot knows this file but cannot read it yet."""
     found = []
     for kind, reads in ((kind, reads) for kind in sorted(kinds) for reads in (True, False)):
         files = KINDS[kind].FILES if reads else KINDS[kind].NOT_YET
@@ -55,7 +55,7 @@ def touched(repo, old, new, kinds):
 
 
 def blob(repo, side, room):
-    """Байты файла из Git, а не с диска; не вышло — слово, почему. Ссылка на другой файл — не список, её не открываем."""
+    """The bytes of a file from Git, not from the disk, or a word saying why not. A symlink is not a list: it is not followed."""
     if side is None:
         return None
     mode, sha = side
@@ -67,14 +67,14 @@ def blob(repo, side, room):
 
 
 def lines(repo, old, new, blobs, seconds):
-    """[добавлено, убрано]. Сравниваем по SHA, без пути: по пути .gitattributes часто зовёт такие файлы двоичными."""
+    """[added, removed]. Compared by SHA, without a path: by path, .gitattributes often calls such files binary."""
     if any(isinstance(data, str) for data in blobs.values()):
         return [0, 0]
     if old and new:
         try:
             done = subprocess.run(["git", "-C", str(repo), "diff", "--numstat", old[1], new[1], "--"], capture_output=True,
                                   text=True, check=True, timeout=max(0.1, seconds))
-        except subprocess.TimeoutExpired:  # два больших и совсем разных файла git сравнивает минутами: считаем проще
+        except subprocess.TimeoutExpired:  # Git can spend minutes on two big and very different files: count in a simpler way
             before, after = (Counter(blobs[side].splitlines()) for side in ("before", "after"))
             return [(after - before).total(), (before - after).total()]
         plus, minus = done.stdout.split("\t")[:2]
@@ -88,7 +88,7 @@ def fit(value, pattern, other):
 
 
 def records(tree, language, first):
-    """Все места, где стоит пакет, → записи без повторов и число имён, которых показать нельзя."""
+    """Every place where a package stands → records without repeats, and the names that must not be shown."""
     came, direct, found, odd = language.brought(tree, first), {d["spot"] for d in tree["direct"]}, {}, set()
     for place, copy in tree["copies"].items():
         if not language.NAME.fullmatch(copy["name"]):
@@ -113,13 +113,13 @@ def records(tree, language, first):
 
 
 def asked(tree, language):
-    """Прямые зависимости: (кто просит, под каким именем) → (имя, версия)."""
+    """Direct dependencies: (who asks, under what name) → (name, version)."""
     return {(fit(d["from"], ADDRESS, ODD), d["as"]): (d["name"], fit(d["version"], language.VERSION, ""))
             for d in tree["direct"] if language.NAME.fullmatch(d["name"]) and language.NAME.fullmatch(d["as"])}
 
 
 def bare(record):
-    """Запись без via: кто привёл пакет, может смениться и там, где сам пакет прежний."""
+    """A record without via: who brought a package can change even when the package itself does not."""
     return json.dumps({**record, "via": ""}, sort_keys=True)
 
 
@@ -131,7 +131,7 @@ def by_name(found):
 
 
 def read_project(kind, path, size, blobs):
-    """Один файл до и после. Пакеты, которые правка не тронула, только сосчитаны: передавать их незачем."""
+    """One file before and after. Packages the edit did not touch are only counted: there is no need to pass them on."""
     language, sides, trees = KINDS[kind], {}, {}
     for side, data in blobs.items():
         read = data if data is None or isinstance(data, str) else language.read(data)
@@ -150,7 +150,7 @@ def read_project(kind, path, size, blobs):
     for name in sorted(old_names.keys() | new_names.keys()):
         was, now = old_names.get(name, []), new_names.get(name, [])
         folders = [any(r["kind"] == "folder" for r in found) for found in (was, now)]
-        if any(folders) and (all(folders) or not (was and now)):  # папка самого проекта, а не пакет со стороны
+        if any(folders) and (all(folders) or not (was and now)):  # a folder of the project itself, not a package from outside
             was, now = ([r for r in found if r["kind"] != "folder"] for found in (was, now))
         if name not in first and sorted(map(bare, was)) == sorted(map(bare, now)):
             result["same"] += bool(now)
@@ -163,13 +163,13 @@ def read_project(kind, path, size, blobs):
     usual = [r for r in new if r["kind"] == language.USUAL]
     result["known"] = {"addresses": sorted({r["address"] for r in old if r["kind"] == language.USUAL}),
                        "names": sorted(aliases & old_names.keys()),
-                       "sums": 2 * sum(bool(r["sums"]) for r in usual) > len(usual)}  # суммы здесь — обычное дело
+                       "sums": 2 * sum(bool(r["sums"]) for r in usual) > len(usual)}  # here a checksum is the usual thing
     result["odd"] = len(new_odd - old_odd)
     return result
 
 
 def collect(repo, old, new, kinds):
-    """Всё, что вторая задача узнает о файлах со списками в этом PR."""
+    """Everything the second job will learn about the files with lists in this pull request."""
     projects, unread, room, left, until = [], [], MAX_LISTS, MAX_READ, time.monotonic() + COUNT_SECONDS
     for kind, path, was, now in touched(repo, old, new, kinds):
         if kind is None:
@@ -192,7 +192,7 @@ def collect(repo, old, new, kinds):
     return {"projects": projects, "unread": unread}
 
 
-# ---------------------------------------------------------------- проверка чужого JSON
+# ---------------------------------------------------------------- checking the untrusted JSON
 
 
 def known(value, words, what):
@@ -208,7 +208,7 @@ def number(value, what):
 
 
 def maybe(value, pattern, what, empty=("", ODD)):
-    """Поле, которое бывает пустым или заменено знаком ODD."""
+    """A field that may be empty or replaced with the ODD mark."""
     return value if value in empty else base.need(value, pattern, what)
 
 
@@ -247,13 +247,13 @@ def load(raw):
     return {"projects": [load_project(p) for p in raw["projects"]], "unread": [base.shown_path(p) for p in raw["unread"]]}
 
 
-# ---------------------------------------------------------------- было → стало
+# ---------------------------------------------------------------- before → after
 
 
 def heir(old, came, stays, language):
-    """Какая версия пришла на место ушедшей; None — никакая, просто стало одной версией меньше.
+    """Which version took the place of the one that left; None: nothing did, there is just one version fewer.
 
-    Сперва ищем в той же линии, потом во всех. Понижение — только если новее ушедшей в дереве ничего не осталось.
+    Look on the same line first, then everywhere. It is a downgrade only if nothing newer remains in the tree.
     """
     def key(version):
         return language.order(version)
@@ -278,7 +278,7 @@ def step(old, new, language):
 
 
 def sums_of(found):
-    """вид суммы → сами суммы: sha1 с sha512 не сравнить."""
+    """kind of checksum → the checksums: sha1 cannot be compared with sha512."""
     kinds = defaultdict(set)
     for record in found:
         for one in record["sums"]:
@@ -287,7 +287,7 @@ def sums_of(found):
 
 
 def agree(old, new):
-    """Содержимое то же (True), другое (False) или сверить нечем (None). Коммит важнее суммы: архив из Git пакуют заново."""
+    """Same contents (True), different (False), nothing to compare (None). A commit outweighs a sum: Git archives are repacked."""
     common = old.keys() & new.keys()
     if "git" in common:
         common = {"git"}
@@ -295,13 +295,13 @@ def agree(old, new):
 
 
 def strength(found):
-    """Самая слабая защита среди копий: место лучшей суммы в списке STRENGTH, −1 — у какой-то копии суммы нет."""
+    """The weakest protection among the copies: the index of its best checksum in STRENGTH, −1 if some copy has no checksum."""
     return min((max((STRENGTH.index(kind) if kind in STRENGTH else 0 for kind in sums_of([r])), default=-1) for r in found),
                default=len(STRENGTH))
 
 
 def compare(project):
-    """Что изменилось в одном файле."""
+    """What changed in one file."""
     language = KINDS[project["ecosystem"]]
     before, after = (by_name(project["sides"][side]["packages"]) for side in ("before", "after"))
     asked_old, asked_new = (project["sides"][side]["direct"] for side in ("before", "after"))
@@ -345,7 +345,7 @@ def compare(project):
 
 
 def best_area(found, language):
-    """Самое важное место, куда попадает хоть одна копия."""
+    """The most important area that at least one copy ends up in."""
     return min((r["area"] for r in found), key=language.AREAS.index)
 
 
@@ -354,7 +354,7 @@ def sources(found):
 
 
 def warn(diff, project, about, old, new, is_new):
-    """То, что важнее смены версии: другое содержимое, другой источник, код при установке."""
+    """What matters more than a new version: different contents, a different source, code at install."""
     language, name, seen, had = KINDS[project["ecosystem"]], about["name"], set(), {r["version"] for r in old}
     for version in sorted({r["version"] for r in old} & {r["version"] for r in new}):
         was, now = ([r for r in found if r["version"] == version] for found in (old, new))
@@ -382,7 +382,7 @@ def warn(diff, project, about, old, new, is_new):
             elif usual and not is_new and record["address"] not in project["known"]["addresses"]:
                 diff["hosts"].append((name, record["version"], place))
             elif usual and place not in was_places and (left := sources(old)):
-                diff["switched"].append((name, record["version"], left[0], place))  # так подменяют закрытые и свои пакеты
+                diff["switched"].append((name, record["version"], left[0], place))  # private packages get hijacked this way
         fetched = record["kind"] in (language.USUAL, "url", "unknown")
         if fetched and project["known"]["sums"] and not record["sums"] and record["version"] not in had:
             diff["unsigned"].append((name, record["version"]))
@@ -394,16 +394,16 @@ def warn(diff, project, about, old, new, is_new):
         diff["started" if old else "scripts"].append((name, latest["version"], about["via"]))
 
 
-# ---------------------------------------------------------------- текст
+# ---------------------------------------------------------------- text
 
 
 def quoted(value):
-    """Имя и адрес — только в обратных кавычках: @scope/name без них позвал бы людей."""
+    """Names and addresses go into backquotes only: without them @scope/name would call people."""
     return f"`{value}`" if value not in ("", ODD) else say("odd")
 
 
 def titled(name, *versions):
-    """`имя` 1.0.0, 2.0.0"""
+    """`name` 1.0.0, 2.0.0"""
     return f"{quoted(name)} {numbers(versions, 3)}".rstrip()
 
 
@@ -421,7 +421,7 @@ def place_words(place, language):
 
 
 def jump(about):
-    """5.7.1 → 5.7.2, 7.3.8 → 7.5.4; две старых на одну новую — 5.1.0, 5.2.0 → 5.3.0"""
+    """5.7.1 → 5.7.2, 7.3.8 → 7.5.4; two old versions into one new: 5.1.0, 5.2.0 → 5.3.0"""
     ends = defaultdict(list)
     for old, new in about["pairs"]:
         ends[new].append(old or say("no-version"))
@@ -429,7 +429,7 @@ def jump(about):
 
 
 def grouped(rows, language, places=None):
-    """Одинаковый скачок у пакетов одного @scope — одна строка. places — какие из своих пакетов просят, если их несколько."""
+    """The same jump in packages of one @scope is one line. places: which of our own packages ask, if there are several."""
     groups = defaultdict(list)
     for about in rows:
         family = language.family(about["name"])
@@ -438,24 +438,24 @@ def grouped(rows, language, places=None):
     for (family, versions), names in sorted(groups.items(), key=lambda pair: (-len(pair[1]), pair[0])):
         title = quoted(names[0]) if len(names) == 1 else f"`{family}*` ({base.count('packages', len(names), words(language))})"
         where = sorted({place for name in names for place in (places or {}).get(name, ())})
-        named = where and where != ["."]  # просит один корень — это обычное дело
+        named = where and where != ["."]  # only the root asks: nothing unusual
         texts.append(f"{title} {versions}" + (say("at", places=few([quoted(p) for p in where], 3)) if named else ""))
     return texts
 
 
 def area_note(rows, language):
-    """« (только разработка)» — если ни один не попадает в главное место языка."""
+    """The note " (dev only)", if none of them gets into the main area of the language."""
     area = best_area(rows, language)
     return "" if area == language.AREAS[0] else f" ({say(area, language)})"
 
 
 def in_area(area, language):
-    """Какое место — слова нужны, только если их у языка несколько."""
+    """The area in words, needed only if the language has more than one."""
     return say(area, language) if len(language.AREAS) > 1 else ""
 
 
 def fallen(down, language, places):
-    """Понизившиеся: одинаковый скачок у пакетов одного @scope — одна строка. Через кого — если это у всех один и тот же."""
+    """Downgrades: the same step in packages of one @scope is one line. "via" is added only if it is the same for all of them."""
     groups = defaultdict(list)
     for about in down:
         groups[(about["area"], language.family(about["name"]) or about["name"], jump(about))].append(about)
@@ -464,7 +464,7 @@ def fallen(down, language, places):
 
 
 def arrivals(rows, word, versions, language):
-    """Добавленное и убранное — по тому, кто привёл."""
+    """Added and removed, grouped by who brought them."""
     groups, out = defaultdict(list), []
     for about in rows:
         groups[about["via"] or about["name"]].append(about)
@@ -479,7 +479,7 @@ def arrivals(rows, word, versions, language):
 
 
 def alarms(diff, language):
-    """Строки, ради которых стоит остановиться. Порядок — по важности."""
+    """The lines worth stopping for, the most important first."""
     tell, rows = functools.partial(say, language=language), []
     if found := diff["contents"]:
         rows.append(tell("contents", what=few([titled(name, version) for name, version, *_ in found], SOME)))
@@ -495,7 +495,7 @@ def alarms(diff, language):
         found = sorted(groups.items(), key=lambda pair: (pair[0][-1] is True, -len(pair[1]), str(pair[0])))
         for rest, names in found[:SOME]:
             word, places = what, [place_words(place, language) for place in rest[:2]]
-            if what == "moved":  # третьим — сошлись ли суммы
+            if what == "moved":  # the third item says whether the checksums match
                 word = "moved-same" if rest[2] else "moved"
             rows.append(tell(word, what=few(names), old=places[0], place=places[-1],
                             sum=tell("sum-other" if rest[-1] is False else "sum-none")))
@@ -526,7 +526,7 @@ def headline(project, diff, size, language):
     elif after == "absent":
         first = tell("gone", count=diff["before"])
     elif not different(diff):
-        exactly = not any(side["packages"] for side in project["sides"].values())  # изменилось то, что тревоги не стоит
+        exactly = not any(side["packages"] for side in project["sides"].values())  # what changed is not worth an alarm
         return [tell("same" if exactly else "same-versions", count=diff["after"], size=f" ({size})" if size else "")]
     else:
         first = base.say("changed", changed=len(changed), before=diff["before"], added=len(diff["added"]),
@@ -543,7 +543,7 @@ def headline(project, diff, size, language):
 
 
 def section(project, room, size=""):
-    """Один файл → (есть ли о чём писать, строки текста, строки полного списка)."""
+    """One file → (is there anything to say, lines of text, rows of the full list)."""
     language, diff = KINDS[project["ecosystem"]], compare(project)
     tell = functools.partial(say, language=language)
     absent = [side for side in ("before", "after") if project["sides"][side]["status"] == "absent"]
@@ -576,7 +576,7 @@ def section(project, room, size=""):
     used = 0
     for number, text in enumerate(out):
         used += len(text) + 1
-        if used > room:  # тревоги стоят первыми: длинными именами их из комментария не вытеснить
+        if used > room:  # alarms come first: long names cannot push them out of the comment
             out = [*out[:number], "", tell("lost-lines", count=len(out) - number)]
             break
     table = []
@@ -593,13 +593,13 @@ def broken(project):
 
 
 def views(lists):
-    """Прочитанные файлы в том виде, в каком их ждёт рамка комментария."""
+    """The files that were read, in the form the frame of the comment expects."""
     read = [p for p in lists["projects"] if not broken(p)]
     room, paths = max(2_000, MAX_TEXT // max(1, len(read))), Counter(p["path"] for p in read)
     found = []
     for project in read:
         language = KINDS[project["ecosystem"]]
-        title = quoted(project["path"]) + (f" — {language.TITLE}" if paths[project["path"]] > 1 else "")  # один файл, два языка
+        title = quoted(project["path"]) + (f" — {language.TITLE}" if paths[project["path"]] > 1 else "")  # same path twice
         found.append(base.View(title, lambda size="", p=project: section(p, room, size),
                                lambda p=project: p["same"] + len({r["name"] for r in p["sides"]["after"]["packages"]}),
                                say("columns", language)))
@@ -607,7 +607,7 @@ def views(lists):
 
 
 def size(lists):
-    """npm — 2 файла, +412 −230"""
+    """npm — 2 files, +412 −230"""
     texts = []
     for kind, language in KINDS.items():
         if own := [p["lines"] for p in lists["projects"] if p["ecosystem"] == kind]:
@@ -617,17 +617,17 @@ def size(lists):
 
 
 def missed(lists):
-    """→ (чего не прочли, ради чего из этого стоит писать комментарий)."""
+    """→ (what was not read, is any of it worth a comment)."""
     failed = [(p, *broken(p)) for p in lists["projects"] if broken(p)]
     bad = [say("unread", path=quoted(p["path"]), side=say(side), why=say(status) if status != "format" else
                say("format", reads=KINDS[p["ecosystem"]].READS)) for p, side, status in failed]
     return bad + [say("not-yet", path=quoted(path)) for path in lists["unread"]], bool(bad)
 
 
-# ---------------------------------------------------------------- слова
+# ---------------------------------------------------------------- words
 
-# Слова по умолчанию — о пакетах из реестра: так у npm и у Python. Язык, у которого не пакеты, а, скажем, действия GitHub, даёт
-# свои — в WORDS своего файла, под теми же ключами. Здесь ради нового языка ничего менять не надо.
+# The default words are about packages from a registry: that is npm and Python. A language that has something else, say GitHub
+# actions, brings its own in the WORDS of its file, under the same keys. Nothing has to change here for a new language.
 WORDS = {
     "files": (("{} file", "{} files"), ("{} файл", "{} файла", "{} файлов")),
     "packages": (("{} package", "{} packages"), ("{} пакет", "{} пакета", "{} пакетов")),
@@ -672,7 +672,8 @@ WORDS = {
                 "- 🚨 Под знакомым именем **другой пакет**: {what}"),
     "started": ("- ⚙️ **Now runs code when installed**, did not before: {what}",
                 "- ⚙️ **Теперь запускает код при установке**, раньше не запускал: {what}"),
-    "scripts": ("- ⚙️ New package that runs code when installed: {what}", "- ⚙️ Новый пакет, запускает код при установке: {what}"),
+    "scripts": ("- ⚙️ New package that runs code when installed: {what}",
+                "- ⚙️ Новый пакет, запускает код при установке: {what}"),
     "lost": ("- ❔ Checksum is gone, contents cannot be verified ({count}): {what}",
              "- ❔ Пропала контрольная сумма, содержимое не сверить ({count}): {what}"),
     "weaker": ("- ❔ Checksum is weaker than before, contents cannot be compared ({count}): {what}",

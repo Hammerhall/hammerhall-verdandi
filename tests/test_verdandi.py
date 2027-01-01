@@ -1,4 +1,4 @@
-"""Тесты бота Verdandi. Все проекты, люди и библиотеки выдуманы. Запуск: python3 -m unittest discover -s testy"""
+"""Tests of the Verdandi bot. All projects, people and libraries are made up. Run: python3 -m unittest discover -s tests"""
 import contextlib
 import copy
 import http.server
@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def setUpModule():
-    bot.speak("ru")  # большая часть проверок — по русскому тексту; английскому посвящён класс Languages
+    bot.speak("ru")  # most checks look at the Russian text; the Languages class is about the English one
 
 
 def dep(coord, version, scope="compile", optional=False, via=""):
@@ -33,7 +33,7 @@ def dep(coord, version, scope="compile", optional=False, via=""):
 
 
 def module(artifact, *deps):
-    return {"id": f"ru.primer:{artifact}", "deps": list(deps)}
+    return {"id": f"com.example:{artifact}", "deps": list(deps)}
 
 
 def project(before, after, statuses=("ok", "ok"), pom="pom.xml", auto=False):
@@ -78,200 +78,200 @@ class Versions(unittest.TestCase):
         self.assertEqual(bot.step("2.1", "2.2"), "up")
         self.assertEqual(bot.step("7.5.0", "7.3.0"), "down")
         self.assertEqual(bot.step("3.0", "2.9"), "down")
-        self.assertEqual(bot.step("20250101", "20261213"), "up")  # версия-дата, а не скачок
+        self.assertEqual(bot.step("20250101", "20261213"), "up")  # a date version, not a jump
 
 
 class OneModule(unittest.TestCase):
     def test_changed_added_removed(self):
         news, body = text(lists(
-            {".": module("app", dep("ru.lib:a", "1.0"), dep("ru.lib:t", "1.0", "test"), dep("ru.lib:x", "1"))},
-            {".": module("app", dep("ru.lib:a", "2.0"), dep("ru.lib:t", "1.1", "test"),
-                         dep("ru.lib:y", "7", via="ru.lib:a"))}))
+            {".": module("app", dep("org.lib:a", "1.0"), dep("org.lib:t", "1.0", "test"), dep("org.lib:x", "1"))},
+            {".": module("app", dep("org.lib:a", "2.0"), dep("org.lib:t", "1.1", "test"),
+                         dep("org.lib:y", "7", via="org.lib:a"))}))
         self.assertTrue(news)
         self.assertIn("Сменили версию: 2 из 3", body)
         self.assertIn("в продукт — 1, только тесты — 1.", body)
         self.assertIn("добавлено 1 · убрано 1 · понижено 0", body)
-        self.assertIn("Сменилось первое число версии (в продукт): `ru.lib:a` 1.0 → 2.0", body)
-        self.assertIn("Добавлено через `ru.lib:a`: `y` 7", body)
+        self.assertIn("Сменилось первое число версии (в продукт): `org.lib:a` 1.0 → 2.0", body)
+        self.assertIn("Добавлено через `org.lib:a`: `y` 7", body)
 
     def test_nothing_changed(self):
-        side = {".": module("app", dep("ru.lib:a", "1.0"))}
+        side = {".": module("app", dep("org.lib:a", "1.0"))}
         news, body = text(lists(side, copy.deepcopy(side)))
         self.assertFalse(news)
         self.assertIn("Библиотеки те же: 1 до правки и 1 после", body)
 
     def test_downgrade_is_shown_first(self):
         _, body = text(lists(
-            {".": module("app", dep("ru.lib:q", "7.5.0"), dep("ru.lib:z", "1.0"))},
-            {".": module("app", dep("ru.lib:q", "7.3.0", via="ru.lib:new"), dep("ru.lib:z", "2.0"))}))
+            {".": module("app", dep("org.lib:q", "7.5.0"), dep("org.lib:z", "1.0"))},
+            {".": module("app", dep("org.lib:q", "7.3.0", via="org.lib:new"), dep("org.lib:z", "2.0"))}))
         self.assertLess(body.index("понизилась"), body.index("первое число"))
-        self.assertIn("`ru.lib:q` 7.5.0 → 7.3.0 — через `ru.lib:new`", body)
+        self.assertIn("`org.lib:q` 7.5.0 → 7.3.0 — через `org.lib:new`", body)
         self.assertIn("понижено 1", body)
 
     def test_optional_is_not_product(self):
-        _, body = text(lists({".": module("app", dep("ru.lib:gen", "1.0", optional=True))},
-                             {".": module("app", dep("ru.lib:gen", "1.1", optional=True))}))
+        _, body = text(lists({".": module("app", dep("org.lib:gen", "1.0", optional=True))},
+                             {".": module("app", dep("org.lib:gen", "1.1", optional=True))}))
         self.assertIn("Из сменивших версию: только сборка — 1.", body)
         self.assertNotIn("в продукт", body)
 
     def test_downgrade_of_a_family_is_one_line(self):
-        """Пять библиотек одной группы с одинаковым понижением — одно событие; «через кого» — только если это один и тот же."""
+        """Five libraries of one group with the same downgrade are one event; "via" is there only if all share it."""
         def side(version, other, *vias):
-            return {".": module("app", *(dep(f"ru.big:m{i}", version, "test", via=via) for i, via in enumerate(vias)),
-                                dep("ru.big:z", other, "test"))}
-        for vias, tail in (((*[""] * 5,), ""), ((*["ru.x:y"] * 5,), " — через `ru.x:y`"), (("", *["ru.big:m0"] * 4), "")):
+            return {".": module("app", *(dep(f"org.big:m{i}", version, "test", via=via) for i, via in enumerate(vias)),
+                                dep("org.big:z", other, "test"))}
+        for vias, tail in (((*[""] * 5,), ""), ((*["org.x:y"] * 5,), " — через `org.x:y`"), (("", *["org.big:m0"] * 4), "")):
             _, body = text(lists(side("1.5.1", "3.0", *vias), side("1.5.0", "2.0", *vias)))
-            self.assertIn(f"- ⬇️ Версия **понизилась**: `ru.big` (5 библиотек) 1.5.1 → 1.5.0 (только тесты){tail}\n", body)
-            self.assertIn("- ⬇️ Версия **понизилась**: `ru.big:z` 3.0 → 2.0 (только тесты)\n", body)
+            self.assertIn(f"- ⬇️ Версия **понизилась**: `org.big` (5 библиотек) 1.5.1 → 1.5.0 (только тесты){tail}\n", body)
+            self.assertIn("- ⬇️ Версия **понизилась**: `org.big:z` 3.0 → 2.0 (только тесты)\n", body)
             self.assertEqual(body.count("понизилась"), 2)
             self.assertIn("понижено 6", body)
 
     def test_from_tests_to_product(self):
-        news, body = text(lists({".": module("app", dep("ru.lib:mock", "1.0", "test"))},
-                                {".": module("app", dep("ru.lib:mock", "1.0", "compile"))}))
+        news, body = text(lists({".": module("app", dep("org.lib:mock", "1.0", "test"))},
+                                {".": module("app", dep("org.lib:mock", "1.0", "compile"))}))
         self.assertTrue(news)
-        self.assertIn("Из тестов — в продукт: `ru.lib:mock` 1.0", body)
+        self.assertIn("Из тестов — в продукт: `org.lib:mock` 1.0", body)
 
     def test_family_is_one_line(self):
-        _, body = text(lists({".": module("app", *(dep(f"ru.big:m{i}", "1.0") for i in range(9)))},
-                             {".": module("app", *(dep(f"ru.big:m{i}", "1.1") for i in range(9)))}))
-        self.assertIn("`ru.big` (9 библиотек) 1.0 → 1.1", body)
+        _, body = text(lists({".": module("app", *(dep(f"org.big:m{i}", "1.0") for i in range(9)))},
+                             {".": module("app", *(dep(f"org.big:m{i}", "1.1") for i in range(9)))}))
+        self.assertIn("`org.big` (9 библиотек) 1.0 → 1.1", body)
 
     def test_added_are_grouped_by_who_brought_them(self):
         _, body = text(lists({".": module("app")},
-                             {".": module("app", dep("ru.lib:tablica", "5"),
-                                          *(dep(f"ru.lib:t{i}", "1", via="ru.lib:tablica") for i in range(8)))}))
-        self.assertIn("Добавлено: `ru.lib:tablica` 5, и с ней 8: `t0` 1", body)
+                             {".": module("app", dep("org.lib:sheets", "5"),
+                                          *(dep(f"org.lib:t{i}", "1", via="org.lib:sheets") for i in range(8)))}))
+        self.assertIn("Добавлено: `org.lib:sheets` 5, и с ней 8: `t0` 1", body)
         self.assertIn("и ещё 2", body)
 
     def test_namesakes_from_different_groups_get_full_names(self):
         def side(version, twin, twin_version, extra):
-            brought = [dep(twin, twin_version, via="ru.lib:a"), dep(extra, "1", via="ru.lib:a")]
-            return {".": module("app", dep("ru.lib:a", version), *brought)}
-        before, after = side("1", "ru.staraya:razbor", "2.21", "ru.lib:x"), side("2", "ru.novaya:razbor", "3.1", "ru.lib:y")
+            brought = [dep(twin, twin_version, via="org.lib:a"), dep(extra, "1", via="org.lib:a")]
+            return {".": module("app", dep("org.lib:a", version), *brought)}
+        before, after = side("1", "org.old:parser", "2.21", "org.lib:x"), side("2", "org.new:parser", "3.1", "org.lib:y")
         _, body = text(lists(before, after))
-        self.assertIn("Добавлено через `ru.lib:a`: `y` 1, `ru.novaya:razbor` 3.1", body)
-        self.assertIn("Убрано через `ru.lib:a`: `x` 1, `ru.staraya:razbor` 2.21", body)
+        self.assertIn("Добавлено через `org.lib:a`: `y` 1, `org.new:parser` 3.1", body)
+        self.assertIn("Убрано через `org.lib:a`: `x` 1, `org.old:parser` 2.21", body)
 
     def test_same_library_with_classifier_is_separate(self):
-        native = dep("ru.lib:net", "1.0")
+        native = dep("org.lib:net", "1.0")
         native[3] = "linux-x86_64"
-        _, body = text(lists({".": module("app", dep("ru.lib:net", "1.0"))},
-                             {".": module("app", dep("ru.lib:net", "1.0"), native)}))
-        self.assertIn("Добавлено: `ru.lib:net:linux-x86_64` 1.0", body)
+        _, body = text(lists({".": module("app", dep("org.lib:net", "1.0"))},
+                             {".": module("app", dep("org.lib:net", "1.0"), native)}))
+        self.assertIn("Добавлено: `org.lib:net:linux-x86_64` 1.0", body)
 
 
 class ManyModules(unittest.TestCase):
     def test_same_change_in_many_modules_is_counted_once(self):
         def side(version):
-            return {m: module(m, dep("ru.lib:a", version)) for m in ("app", "core", "web")}
+            return {m: module(m, dep("org.lib:a", version)) for m in ("app", "core", "web")}
         _, body = text(lists(side("1.0"), side("1.1")))
         self.assertIn("Сменили версию: 1 из 1", body)
 
     def test_own_modules_are_not_libraries(self):
         def side(version):
-            return {"core": module("core"), "app": module("app", dep("ru.primer:core", version))}
+            return {"core": module("core"), "app": module("app", dep("com.example:core", version))}
         news, body = text(lists(side("1.0"), side("1.1")))
         self.assertFalse(news)
         self.assertIn("Библиотеки те же: 0", body)
 
     def test_through_own_module_is_not_shown(self):
         _, body = text(lists({"core": module("core"), "app": module("app")},
-                             {"core": module("core"), "app": module("app", dep("ru.lib:a", "1", via="ru.primer:core"))}))
+                             {"core": module("core"), "app": module("app", dep("org.lib:a", "1", via="com.example:core"))}))
         self.assertNotIn("через", body)
 
     def test_new_split_between_modules(self):
-        before = {"app": module("app", dep("ru.lib:io", "1.4.0"))}
-        after = {"app": module("app", dep("ru.lib:io", "1.4.0")), "db": module("db", dep("ru.lib:io", "1.6.0"))}
+        before = {"app": module("app", dep("org.lib:io", "1.4.0"))}
+        after = {"app": module("app", dep("org.lib:io", "1.4.0")), "db": module("db", dep("org.lib:io", "1.6.0"))}
         news, body = text(lists(before, after))
         self.assertTrue(news)
-        self.assertIn("**разные версии**: `ru.lib:io` — 1.4.0 в `app`; 1.6.0 в `db`", body)
+        self.assertIn("**разные версии**: `org.lib:io` — 1.4.0 в `app`; 1.6.0 в `db`", body)
         self.assertIn("Модули: +`db`", body)
 
     def test_old_split_does_not_shout(self):
-        side = {"app": module("app", dep("ru.lib:io", "1.4.0")), "db": module("db", dep("ru.lib:io", "1.6.0"))}
+        side = {"app": module("app", dep("org.lib:io", "1.4.0")), "db": module("db", dep("org.lib:io", "1.6.0"))}
         news, body = text(lists(side, copy.deepcopy(side)))
         self.assertFalse(news)
         self.assertIn("было и до этой правки: 1", body)
 
     def test_downgrade_in_one_module_only(self):
-        before = {"app": module("app", dep("ru.lib:io", "2.0")), "db": module("db", dep("ru.lib:io", "2.0"))}
-        after = {"app": module("app", dep("ru.lib:io", "1.9")), "db": module("db", dep("ru.lib:io", "2.0"))}
+        before = {"app": module("app", dep("org.lib:io", "2.0")), "db": module("db", dep("org.lib:io", "2.0"))}
+        after = {"app": module("app", dep("org.lib:io", "1.9")), "db": module("db", dep("org.lib:io", "2.0"))}
         _, body = text(lists(before, after))
         self.assertIn("понижено 1", body)
 
     def test_versions_swapped_between_modules(self):
-        before = {"app": module("app", dep("ru.lib:io", "1.0")), "db": module("db", dep("ru.lib:io", "2.0"))}
-        after = {"app": module("app", dep("ru.lib:io", "2.0")), "db": module("db", dep("ru.lib:io", "1.0"))}
+        before = {"app": module("app", dep("org.lib:io", "1.0")), "db": module("db", dep("org.lib:io", "2.0"))}
+        after = {"app": module("app", dep("org.lib:io", "2.0")), "db": module("db", dep("org.lib:io", "1.0"))}
         _, body = text(lists(before, after))
         self.assertIn("Сменили версию: 1 из 1", body)
 
     def test_new_module_with_same_libraries_is_quiet(self):
-        before = {"app": module("app", dep("ru.lib:a", "1.0"))}
-        after = {"app": module("app", dep("ru.lib:a", "1.0")), "web": module("web", dep("ru.lib:a", "1.0"))}
+        before = {"app": module("app", dep("org.lib:a", "1.0"))}
+        after = {"app": module("app", dep("org.lib:a", "1.0")), "web": module("web", dep("org.lib:a", "1.0"))}
         self.assertFalse(text(lists(before, after))[0])
 
     def test_removed_module_is_named(self):
-        before = {".": module("root"), "app": module("app", dep("ru.lib:a", "1")), "old": module("old")}
-        after = {".": module("root"), "app": module("app", dep("ru.lib:a", "1"))}
+        before = {".": module("root"), "app": module("app", dep("org.lib:a", "1")), "old": module("old")}
+        after = {".": module("root"), "app": module("app", dep("org.lib:a", "1"))}
         _, body = text(lists(before, after))
         self.assertIn("Модули: −`old`", body)
 
     def test_pom_outside_the_build_is_named(self):
-        side = {".": module("root"), "app": module("app", dep("ru.lib:a", "1.0"))}
-        news, body = text(lists(side, copy.deepcopy(side), unchecked=("tools/proba/pom.xml",)))
-        self.assertTrue(news)  # молчание прочли бы как «там ничего не изменилось»
-        self.assertIn("Не проверено:** `tools/proba/pom.xml`", body)
+        side = {".": module("root"), "app": module("app", dep("org.lib:a", "1.0"))}
+        news, body = text(lists(side, copy.deepcopy(side), unchecked=("tools/trial/pom.xml",)))
+        self.assertTrue(news)  # silence would read as "nothing changed there"
+        self.assertIn("Не проверено:** `tools/trial/pom.xml`", body)
 
 
 class ManyProjects(unittest.TestCase):
-    """Несколько pom.xml за один вызов — всё равно один комментарий."""
+    """Several pom.xml files in one call still make one comment."""
 
     def one(self, folder, before, after, **about):
-        return project({folder: module("p", dep("ru.lib:a", before))}, {folder: module("p", dep("ru.lib:a", after))},
+        return project({folder: module("p", dep("org.lib:a", before))}, {folder: module("p", dep("org.lib:a", after))},
                        pom=f"{folder}/pom.xml", **about)
 
     def test_each_project_has_its_own_part(self):
-        news, body = text(many(self.one("kassa", "1.0", "1.1"), self.one("sklad", "2.0", "2.0"),
-                               self.one("proba", "1.0", "3.0", auto=True), changed=("kassa/pom.xml", "proba/pom.xml")))
+        news, body = text(many(self.one("checkout", "1.0", "1.1"), self.one("warehouse", "2.0", "2.0"),
+                               self.one("trial", "1.0", "3.0", auto=True), changed=("checkout/pom.xml", "trial/pom.xml")))
         self.assertTrue(news)
         self.assertEqual(body.count(bot.MARKER), 1)
         self.assertIn("Проверено: 3, без изменений — 1. Правка: 2 файла `pom.xml`", body)
-        kassa, proba = body.index("#### `kassa/pom.xml`\n"), body.index("#### `proba/pom.xml` — отдельный проект\n")
-        self.assertLess(kassa, body.index("`ru.lib:a` 1.0 → 1.1"))
-        self.assertLess(body.index("`ru.lib:a` 1.0 → 1.1"), proba)
-        self.assertLess(proba, body.index("`ru.lib:a` 1.0 → 3.0"))
-        self.assertIn("Без изменений (число — сколько всего в списке): `sklad/pom.xml` — 1.", body)
+        checkout, trial = body.index("#### `checkout/pom.xml`\n"), body.index("#### `trial/pom.xml` — отдельный проект\n")
+        self.assertLess(checkout, body.index("`org.lib:a` 1.0 → 1.1"))
+        self.assertLess(body.index("`org.lib:a` 1.0 → 1.1"), trial)
+        self.assertLess(trial, body.index("`org.lib:a` 1.0 → 3.0"))
+        self.assertIn("Без изменений (число — сколько всего в списке): `warehouse/pom.xml` — 1.", body)
 
     def test_versions_of_different_projects_do_not_argue(self):
-        news, body = text(many(self.one("kassa", "1.0", "1.0"), self.one("sklad", "2.0", "2.0")))
+        news, body = text(many(self.one("checkout", "1.0", "1.0"), self.one("warehouse", "2.0", "2.0")))
         self.assertFalse(news)
         self.assertNotIn("разные версии", body.lower())
 
     def test_new_and_removed_projects(self):
-        libs = {"proba": module("p", dep("ru.lib:a", "1.0"), dep("ru.lib:b", "1.0"))}
-        new = project({}, libs, ("absent", "ok"), "proba/pom.xml", True)
-        gone = project(libs, {}, ("ok", "absent"), "staroe/pom.xml", True)
+        libs = {"trial": module("p", dep("org.lib:a", "1.0"), dep("org.lib:b", "1.0"))}
+        new = project({}, libs, ("absent", "ok"), "trial/pom.xml", True)
+        gone = project(libs, {}, ("ok", "absent"), "old/pom.xml", True)
         news, body = text(many(new, gone))
         self.assertTrue(news)
         self.assertIn("**Новый проект: библиотек 2**", body)
         self.assertIn("**Проект убран: библиотек было 2**", body)
-        self.assertNotIn("Посмотреть глазами", body)     # «добавлено» здесь всё — перечислять незачем
-        self.assertIn("| `ru.lib:b` | — | 1.0 | в продукт |", body)
+        self.assertNotIn("Посмотреть глазами", body)     # everything here is "added": no point in listing it
+        self.assertIn("| `org.lib:b` | — | 1.0 | в продукт |", body)
 
     def test_wrong_path_is_not_silence(self):
-        for raw in (many(project({}, {}, ("absent", "absent"), "opechatka/pom.xml")),
-                    many(project({}, {}, ("absent", "absent"), "opechatka/pom.xml"), self.one("kassa", "1", "1"))):
+        for raw in (many(project({}, {}, ("absent", "absent"), "typo/pom.xml")),
+                    many(project({}, {}, ("absent", "absent"), "typo/pom.xml"), self.one("checkout", "1", "1"))):
             news, body = text(raw)
             self.assertTrue(news)
             self.assertIn("проверьте настройку `pom`", body)
 
     def test_failed_extra_project_does_not_hide_the_main_one(self):
-        side = {".": module("app", dep("ru.lib:a", "1.0"))}
-        news, body = text(many(project(side, side), project({}, {}, ("ok", "maven-failed"), "shablon/pom.xml", True)))
+        side = {".": module("app", dep("org.lib:a", "1.0"))}
+        news, body = text(many(project(side, side), project({}, {}, ("ok", "maven-failed"), "template/pom.xml", True)))
         self.assertTrue(news)
         self.assertIn("Библиотеки те же: 1 до правки и 1 после", body)
-        self.assertIn("Не проверено:** `shablon/pom.xml` — не входит в основную сборку, а отдельно не построился: "
+        self.assertIn("Не проверено:** `template/pom.xml` — не входит в основную сборку, а отдельно не построился: "
                       "Maven завершился с ошибкой", body)
         self.assertNotIn("Не смог построить", body)
 
@@ -287,7 +287,7 @@ class ManyProjects(unittest.TestCase):
 
     def test_many_big_projects_fit_the_limit(self):
         def big(number, version):
-            return {f"p{number}": module("p", *(dep(f"ru.g{i}.{'x' * 60}:lib-{'y' * 60}", version) for i in range(60)))}
+            return {f"p{number}": module("p", *(dep(f"org.g{i}.{'x' * 60}:lib-{'y' * 60}", version) for i in range(60)))}
         _, body = text(many(*(project(big(n, "1.0"), big(n, "2.0"), pom=f"p{n}/pom.xml") for n in range(50))))
         self.assertLess(len(body), 65_536)
         self.assertTrue(body.startswith(bot.MARKER))
@@ -296,9 +296,9 @@ class ManyProjects(unittest.TestCase):
 
 
 class Families(unittest.TestCase):
-    """bom.json — настоящие BOM из Maven Central, 31.12.2026: группа → версия → библиотеки, импорты раскрыты.
+    """bom.json holds real BOMs from Maven Central, 2026-12-31: group → version → libraries, with imports expanded.
 
-    То же самое покажет `mvn help:effective-pom` для проекта, где BOM подключён.
+    `mvn help:effective-pom` shows the same for a project that uses the BOM.
     """
     BOMS = json.loads(Path(__file__).with_name("bom.json").read_text(encoding="utf-8"))
     BOOT = "org.springframework.boot:spring-boot-dependencies:"
@@ -321,10 +321,10 @@ class Families(unittest.TestCase):
                 self.assertEqual(self.mixed(*self.deps(self.BOMS[bom])), {})
 
     def test_real_trees(self):
-        """derevya.json — то, что построил сам Maven: четыре обычных проекта и три, где версии нарочно смешаны."""
-        trees = json.loads(Path(__file__).with_name("derevya.json").read_text(encoding="utf-8"))
-        wrong = {"raznoboj-jackson": {"Jackson 2"}, "raznoboj-netty": {"Netty"},
-                 "raznoboj-spring-junit": {"JUnit", "Spring Framework"}}
+        """trees.json is what Maven itself built: four ordinary projects and three with versions mixed on purpose."""
+        trees = json.loads(Path(__file__).with_name("trees.json").read_text(encoding="utf-8"))
+        wrong = {"mixed-jackson": {"Jackson 2"}, "mixed-netty": {"Netty"},
+                 "mixed-spring-junit": {"JUnit", "Spring Framework"}}
         for title, tree in trees.items():
             with self.subTest(title):
                 self.assertEqual(set(self.mixed(*self.deps(tree))), wrong.get(title, set()))
@@ -336,7 +336,7 @@ class Families(unittest.TestCase):
             self.assertGreater(most, 1, title)
 
     def test_one_straggler_from_an_older_bom_is_noticed(self):
-        """По одной отставшей библиотеке из Boot 3.2 среди остальных из Boot 4.2: тревога в каждой семье, где линия сменилась."""
+        """One library left behind from Boot 3.2 among the rest from Boot 4.2: an alarm in every family whose line has changed."""
         old, new = ({}, {})
         for side, version in ((old, "3.2.9"), (new, "4.2.1")):
             for d in self.deps(self.BOMS[self.BOOT + version]):
@@ -349,15 +349,15 @@ class Families(unittest.TestCase):
         self.assertGreater(len(moved), 12)
 
     def test_two_first_numbers_side_by_side_are_normal(self):
-        """Jackson 3 живёт в другой группе и берёт аннотации у второго."""
+        """Jackson 3 lives in another group and borrows the annotations from Jackson 2."""
         third = [dep("tools.jackson.core:jackson-databind", "3.3.1"), dep("tools.jackson.core:jackson-core", "3.3.1")]
         notes = "com.fasterxml.jackson.core:jackson-annotations"
         self.assertEqual(self.mixed(*third, dep(notes, "2.23")), {})
         second = [dep("com.fasterxml.jackson.core:jackson-databind", "2.21.9"),
                   dep("com.fasterxml.jackson.core:jackson-core", "2.21.9")]
-        self.assertEqual(self.mixed(*third, *second, dep(notes, "2.23")), {})      # аннотации подтянул третий
-        self.assertEqual(self.mixed(*second, dep(notes, "2.21")), {})              # у аннотаций нет третьего числа
-        self.assertEqual(set(self.mixed(*second, dep(notes, "2.18.6"))), {"Jackson 2"})  # а старые — уже беда
+        self.assertEqual(self.mixed(*third, *second, dep(notes, "2.23")), {})      # Jackson 3 pulled the annotations forward
+        self.assertEqual(self.mixed(*second, dep(notes, "2.21")), {})              # annotations have no third number
+        self.assertEqual(set(self.mixed(*second, dep(notes, "2.18.6"))), {"Jackson 2"})  # but old ones mean trouble
 
     def test_junit_five_has_two_numberings(self):
         def junit(platform):
@@ -384,7 +384,7 @@ class Families(unittest.TestCase):
         self.assertEqual(bot.mixed_families(loaded(lists({}, side))["projects"][0]["sides"]["after"]["modules"]), {})
 
     def test_new_split_is_loud(self):
-        web = {"web": module("web", dep("ru.lib:a", "1"))}
+        web = {"web": module("web", dep("org.lib:a", "1"))}
         news, body = text(lists({**web, "app": module("app", *self.jackson(new="2.18.6"))},
                                 {**web, "app": module("app", *self.jackson())}))
         self.assertTrue(news)
@@ -416,10 +416,10 @@ class Families(unittest.TestCase):
 
 
 class BadSamples(unittest.TestCase):
-    """Файл списков собран рядом с кодом PR, поэтому в нём может лежать что угодно."""
+    """The file with the lists is made next to the code of the pull request, so anything can be in it."""
 
     def setUp(self):
-        self.good = lists({".": module("app", dep("ru.lib:a", "1.0"))}, {".": module("app", dep("ru.lib:a", "2.0"))})
+        self.good = lists({".": module("app", dep("org.lib:a", "1.0"))}, {".": module("app", dep("org.lib:a", "2.0"))})
 
     def spoil(self, index, value):
         raw = copy.deepcopy(self.good)
@@ -431,31 +431,32 @@ class BadSamples(unittest.TestCase):
 
     def test_text_in_any_field_is_refused(self):
         for index in (0, 1, 2, 3, 4, 7):
-            for value in ("1.0` @vsem", "a|b", "<img src=x>", "[x](http://primer.test)", "1.0\n# привет", "@vsem", "a" * 500):
+            for value in ("1.0` @everyone", "a|b", "<img src=x>", "[x](http://example.test)", "1.0\n# hello", "@everyone",
+                          "a" * 500):
                 with self.subTest(index=index, value=value[:20]), self.assertRaises(bot.BadData):
                     loaded(self.spoil(index, value))
 
     def test_wrong_types_are_refused(self):
-        for index, value in ((0, 5), (4, None), (4, ["1.0"]), (5, "chto-to"), (7, 7), (1, "")):
+        for index, value in ((0, 5), (4, None), (4, ["1.0"]), (5, "something"), (7, 7), (1, "")):
             with self.subTest(index=index), self.assertRaises(bot.BadData):
                 loaded(self.spoil(index, value))
 
     def test_broken_files_are_refused(self):
         for raw in ({}, [], "x", {"format": bot.FORMAT}, {**self.good, "format": 1}, {**self.good, "head": "master"},
                     {**self.good, "projects": []}, {**self.good, "projects": [{"pom": "pom.xml", "auto": False, "sides": {}}]},
-                    {**self.good, "lines": ["много"]}, lists({}, {}, statuses=("ok", "всё хорошо"))):
+                    {**self.good, "lines": ["many"]}, lists({}, {}, statuses=("ok", "all good"))):
             with self.subTest(raw=str(raw)[:40]), self.assertRaises(bot.BadData):
                 loaded(raw)
 
     def test_strange_paths_do_not_reach_the_comment(self):
         raw = copy.deepcopy(self.good)
-        raw["changed_poms"] = raw["unchecked"] = ["`@vsem`/pom.xml"]
+        raw["changed_poms"] = raw["unchecked"] = ["`@everyone`/pom.xml"]
         after = raw["projects"][0]["sides"]["after"]
-        after["modules"] = {"мой модуль @vsem": after["modules"]["."]}
-        raw["projects"].append(project({}, {}, pom="`@vsem`/pom.xml", auto=True))
+        after["modules"] = {"módulo @everyone": after["modules"]["."]}
+        raw["projects"].append(project({}, {}, pom="`@everyone`/pom.xml", auto=True))
         _, body = text(raw)
         self.assertIn("(путь с особыми знаками)", body)
-        self.assertNotIn("@vsem", body)
+        self.assertNotIn("@everyone", body)
 
     def test_failed_side_never_says_nothing_changed(self):
         for statuses in (("maven-failed", "ok"), ("ok", "timeout"), ("ok", "empty")):
@@ -466,7 +467,7 @@ class BadSamples(unittest.TestCase):
 
     def test_comment_fits_the_limit(self):
         def side(version):
-            return {".": module("app", *(dep(f"ru.group{i}.{'x' * 60}:lib-{'y' * 60}", version) for i in range(900)))}
+            return {".": module("app", *(dep(f"org.group{i}.{'x' * 60}:lib-{'y' * 60}", version) for i in range(900)))}
         _, body = text(lists(side("1.0"), side("2.0")))
         self.assertLess(len(body), 65_536)
         self.assertIn("Не поместилось строк", body)
@@ -474,7 +475,7 @@ class BadSamples(unittest.TestCase):
 
 
 def sample():
-    """Выдуманный проект из README: лавка — касса, склад и таблицы. Имена английские: пример один на оба языка."""
+    """The made-up project from the README: a shop, its checkout, warehouse and spreadsheets. One for both languages."""
     def platform(version):
         return [dep(f"com.example.platform:{x}", version) for x in ("core", "web", "data", "boot")]
     root = {".": module("shop")}
@@ -492,7 +493,7 @@ def sample():
 
 class Languages(unittest.TestCase):
     README = (("en", "README.md"), ("ru", "README.ru.md"))
-    CYRILLIC = re.compile(r"[а-яё]", re.I)
+    CYRILLIC = re.compile(r"[\u0400-\u04ff]")
 
     def setUp(self):
         self.addCleanup(bot.speak, "ru")
@@ -503,7 +504,7 @@ class Languages(unittest.TestCase):
                 many_forms = isinstance(english, tuple)
                 self.assertEqual((len(english), len(russian)) if many_forms else (2, 3), (2, 3))
                 texts = [*english, *russian] if many_forms else [english, russian]
-                self.assertEqual(len({tuple(sorted(re.findall(r"\{\w*\}", t))) for t in texts}), 1, "разные подстановки")
+                self.assertEqual(len({tuple(sorted(re.findall(r"\{\w*\}", t))) for t in texts}), 1, "placeholders differ")
                 self.assertTrue(all(texts))
                 self.assertNotRegex("".join(english), self.CYRILLIC)
                 self.assertRegex("".join(russian), self.CYRILLIC if key not in ("size", "two-commits") else ".")
@@ -538,18 +539,18 @@ class Languages(unittest.TestCase):
             self.assertEqual([x for x in settings if f"| `{x}` |" not in page], [], file)
 
     def test_english_comment_has_no_russian(self):
-        """Всё, что бот умеет сказать, по-английски: ни одной русской буквы."""
+        """Everything the bot can say, in English: not a single Russian letter."""
         bot.speak("en")
         jackson = [dep("com.fasterxml.jackson.core:jackson-databind", "2.21.9"),
                    dep("com.fasterxml.jackson.core:jackson-core", "2.18.6")]
-        side = {"a": module("a", dep("ru.lib:io", "1"), *jackson), "b": module("b", dep("ru.lib:io", "2"))}
-        mock_lib = "ru.lib:mock"
+        side = {"a": module("a", dep("org.lib:io", "1"), *jackson), "b": module("b", dep("org.lib:io", "2"))}
+        mock_lib = "org.lib:mock"
         raws = [sample(), lists(side, side), lists({}, {}, ("timeout", "maven-failed")), lists({}, side),
                 lists({"a": module("a", dep(mock_lib, "1", "test"))}, {"a": module("a", dep(mock_lib, "1")), "b": module("b")}),
                 many(project({}, side, ("absent", "ok")), project(side, {}, ("ok", "absent"), "b/pom.xml"),
-                     project(side, side, pom="мой/pom.xml"), project({}, {}, ("absent", "absent"), "d/pom.xml"),
+                     project(side, side, pom="café/pom.xml"), project({}, {}, ("absent", "absent"), "d/pom.xml"),
                      project({}, {}, ("ok", "empty"), "e/pom.xml", True), changed=(), unchecked=["x/pom.xml"] * 9)]
-        bodies = "\n".join(bot.render(loaded(raw), "https://primer.test/1", "c" * 40)[1] for raw in raws)
+        bodies = "\n".join(bot.render(loaded(raw), "https://example.test/1", "c" * 40)[1] for raw in raws)
         self.assertNotRegex(bodies, self.CYRILLIC)
         for words in ("### What actually changed", "**New version: 7 of 8 · added 2 · removed 0 · downgraded 1**",
                       "Edit: 2 `pom.xml` files, +31 −2. Of the new versions: in the product — 6, tests only — 1.",
@@ -559,7 +560,7 @@ class Languages(unittest.TestCase):
                       "Families out of step before this edit too: Jackson 2", "**Jackson 2** family is out of step",
                       "**New project, libraries: 3**", "**Not checked:** `e/pom.xml`", "`x/pom.xml` — this `pom.xml` is not",
                       "Edit: no `pom.xml` touched.",
-                      "(path with special characters)", "and its merge with commit `cccccccc` · [run](https://primer.test/1)"):
+                      "(path with special characters)", "and its merge with commit `cccccccc` · [run](https://example.test/1)"):
             self.assertIn(words, bodies)
 
     def test_default_is_english(self):
@@ -576,10 +577,10 @@ class Languages(unittest.TestCase):
 
 
 class Example(unittest.TestCase):
-    """primer/verdandi.yml ведёт на настоящий коммит этого репозитория, и тот понимает всё, что пример ему передаёт."""
+    """example/verdandi.yml points to a real commit of this repository, and that commit knows everything the example passes."""
 
     def setUp(self):
-        page = (ROOT / "primer" / "verdandi.yml").read_text(encoding="utf-8")
+        page = (ROOT / "example" / "verdandi.yml").read_text(encoding="utf-8")
         self.calls = re.findall(r"uses: Hammerhall/hammerhall-verdandi@(\S+) # (.+)\n +with:\n((?: {10}.+\n)+)", page)
         self.assertEqual(len(self.calls), page.count("hammerhall-verdandi@"))
 
@@ -594,14 +595,14 @@ class Example(unittest.TestCase):
 
     def test_example_and_readmes_name_one_release(self):
         named = [re.findall(r"hammerhall-verdandi@(\S+) # (.+)", (ROOT / file).read_text(encoding="utf-8"))
-                 for file in ("primer/verdandi.yml", "README.md", "README.ru.md")]
+                 for file in ("example/verdandi.yml", "README.md", "README.ru.md")]
         self.assertEqual([len(found) for found in named], [2, 2, 2])
         self.assertEqual(len({pair for found in named for pair in found}), 1)
         self.assertRegex(named[0][0][1], r"^v\d+\.\d+\.\d+$")
 
     def test_readmes_carry_the_same_file(self):
-        """README просит скопировать файл целиком — значит, это он и есть, до буквы."""
-        example = (ROOT / "primer" / "verdandi.yml").read_text(encoding="utf-8")
+        """The README asks to copy the whole file, so this must be the same file, to the letter."""
+        example = (ROOT / "example" / "verdandi.yml").read_text(encoding="utf-8")
         for file, page_language in (("README.md", "en # or ru"), ("README.ru.md", "ru")):
             shown = re.search(r"^```yaml\n(.+?)^```$", (ROOT / file).read_text(encoding="utf-8"), re.M | re.S)[1]
             self.assertEqual(shown, example.replace("language: en # or ru", f"language: {page_language}"), file)
@@ -609,20 +610,21 @@ class Example(unittest.TestCase):
     def test_commit_is_real_and_understands_the_example(self):
         if self.git("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
             if os.environ.get("CI"):
-                self.fail("нужна вся история: actions/checkout с fetch-depth: 0")
-            self.skipTest("нет истории git — коммит не проверить")
+                self.fail("the whole history is needed: actions/checkout with fetch-depth: 0")
+            self.skipTest("no Git history, so the commit cannot be checked")
         for sha, words, settings in self.calls:
-            self.assertEqual(self.git("merge-base", "--is-ancestor", sha, "HEAD").returncode, 0, f"в истории нет коммита {sha}")
+            found = self.git("merge-base", "--is-ancestor", sha, "HEAD")
+            self.assertEqual(found.returncode, 0, f"no commit {sha} in the history")
             action = self.git("show", f"{sha}:action.yml").stdout
             for setting in re.findall(r"^ {10}([a-z-]+):", settings, re.M):
-                self.assertIn(f"\n  {setting}:\n", action, f"{sha[:8]} не знает настройки {setting}")
+                self.assertIn(f"\n  {setting}:\n", action, f"{sha[:8]} does not know the setting {setting}")
             if version := re.search(r"v\d+\.\d+\.\d+", words):
                 tagged = self.git("rev-parse", f"{version[0]}^{{commit}}").stdout.strip()
-                self.assertEqual(tagged, sha, f"метка {version[0]} не на этом коммите")
+                self.assertEqual(tagged, sha, f"the tag {version[0]} is not on this commit")
 
 
 class Pages(unittest.TestCase):
-    """Страницы: ссылки внутри репозитория ведут на то, что есть; у каждой страницы docs — пара на втором языке."""
+    """Pages: links inside the repository lead to what exists, and every page in docs has a pair in the other language."""
 
     @staticmethod
     def anchors(page):
@@ -650,21 +652,21 @@ class Pages(unittest.TestCase):
 
 
 class Marketplace(unittest.TestCase):
-    """Чего GitHub Marketplace требует от action.yml. Списки цветов и значков — из документации GitHub, 31.12.2026."""
+    """What GitHub Marketplace wants from action.yml. The colours and icons are from the GitHub documentation, 2026-12-31."""
     COLORS = ("white", "black", "yellow", "blue", "green", "orange", "red", "purple", "gray-dark")
 
     def test_name_icon_and_color(self):
         page = (ROOT / "action.yml").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r"^name: (.+)$", page, re.M), ["Hammerhall Verdandi"])  # просто Verdandi уже занято
-        self.assertLess(len(re.search(r"^description: (.+)$", page, re.M)[1]), 125)  # длиннее Marketplace не берёт
+        self.assertEqual(re.findall(r"^name: (.+)$", page, re.M), ["Hammerhall Verdandi"])  # plain Verdandi is taken
+        self.assertLess(len(re.search(r"^description: (.+)$", page, re.M)[1]), 125)  # Marketplace accepts nothing longer
         icon, color = re.search(r"^branding:\n  icon: (\S+)\n  color: (\S+)\n", page, re.M).groups()
-        self.assertIn(icon, (ROOT / "testy" / "znachki.txt").read_text(encoding="utf-8").split())
+        self.assertIn(icon, (ROOT / "tests" / "icons.txt").read_text(encoding="utf-8").split())
         self.assertIn(color, self.COLORS)
 
 
 class Changelog(unittest.TestCase):
     def test_both_languages_name_the_same_versions(self):
-        english, russian = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("# Что менялось")
+        english, russian = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n# ")
         versions = [re.findall(r"^## (v\S+)", part, re.M) for part in (english, russian)]
         self.assertEqual(versions[0], versions[1])
         self.assertGreater(len(versions[0]), 0)
@@ -680,7 +682,7 @@ class FakeGitHub:
     def call(self, method, path, body=None):
         self.calls.append((method, path))
         if self.error:
-            raise urllib.error.HTTPError(path, self.error, "нельзя", None, None)
+            raise urllib.error.HTTPError(path, self.error, "forbidden", None, None)
         if method == "GET":
             page = int(path.rsplit("=", 1)[1])
             return self.comments[(page - 1) * 100:page * 100]
@@ -693,21 +695,21 @@ class Comment(unittest.TestCase):
     LOGIN = "github-actions[bot]"
 
     def run_comment(self, github, raw=None, fork=False, when="changes", number=7, commit="c" * 40):
-        raw = raw or lists({".": module("app", dep("ru.lib:a", "1.0"))}, {".": module("app", dep("ru.lib:a", "2.0"))})
+        raw = raw or lists({".": module("app", dep("org.lib:a", "1.0"))}, {".": module("app", dep("org.lib:a", "2.0"))})
         with tempfile.TemporaryDirectory() as folder:
             data, event, summary = Path(folder, "s.json"), Path(folder, "e.json"), Path(folder, "summary.md")
             data.write_text(json.dumps(raw), encoding="utf-8")
-            repo = "chuzhoj/primer" if fork else "komanda/primer"
+            repo = "stranger/example" if fork else "acme/example"
             pull = {"number": number, "head": {"sha": commit, "repo": {"full_name": repo}}}
             event.write_text(json.dumps({"pull_request": pull}))
-            env = {"GITHUB_REPOSITORY": "komanda/primer", "GITHUB_EVENT_PATH": str(event), "GITHUB_TOKEN": "t",
+            env = {"GITHUB_REPOSITORY": "acme/example", "GITHUB_EVENT_PATH": str(event), "GITHUB_TOKEN": "t",
                    "GITHUB_STEP_SUMMARY": str(summary)}
             args = mock.Mock(data=str(data), when=when, login=self.LOGIN)
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 code = bot.comment(args, env, github)
             return code, out.getvalue(), summary.read_text(encoding="utf-8") if summary.exists() else ""
 
-    def mine(self, body="старое", login=LOGIN, number=5):
+    def mine(self, body="old", login=LOGIN, number=5):
         return {"id": number, "user": {"login": login}, "body": f"{bot.MARKER}\n{body}"}
 
     def writes(self, github):
@@ -719,32 +721,32 @@ class Comment(unittest.TestCase):
         self.assertEqual((code, self.writes(github)), (0, [("POST", "/issues/7/comments")]))
         self.assertIn("Что приехало", summary)
 
-    def test_author_sees_his_own_commit(self):
+    def test_author_sees_their_own_commit(self):
         base = f"сравнил `{'a' * 8}` и"
         for commit, words in (("c" * 40, f"{base} его слияние с коммитом `{'c' * 8}`"),
-                              (HEAD, f"{base} `{'b' * 8}`"),              # собрали сам коммит, а не слияние
-                              ("`@vasya`", f"{base} `{'b' * 8}`"), (None, f"{base} `{'b' * 8}`")):
+                              (HEAD, f"{base} `{'b' * 8}`"),              # the commit itself was built, not a merge
+                              ("`@alice`", f"{base} `{'b' * 8}`"), (None, f"{base} `{'b' * 8}`")):
             _, _, summary = self.run_comment(FakeGitHub(), commit=commit)
             self.assertIn(words, summary, commit)
-            self.assertNotIn("vasya", summary)
+            self.assertNotIn("alice", summary)
 
     def test_second_time_updates_the_same_one(self):
-        github = FakeGitHub([{"id": 1, "user": {"login": "vasya"}, "body": "ок"}, self.mine()])
+        github = FakeGitHub([{"id": 1, "user": {"login": "alice"}, "body": "ok"}, self.mine()])
         self.run_comment(github)
         self.assertEqual(self.writes(github), [("PATCH", "/issues/comments/5")])
 
     def test_own_comment_is_found_on_the_second_page(self):
-        github = FakeGitHub([{"id": i, "user": {"login": "vasya"}, "body": "ок"} for i in range(150)] + [self.mine(number=900)])
+        github = FakeGitHub([{"id": i, "user": {"login": "alice"}, "body": "ok"} for i in range(150)] + [self.mine(number=900)])
         self.run_comment(github)
         self.assertEqual(self.writes(github), [("PATCH", "/issues/comments/900")])
 
     def test_foreign_comment_with_our_mark_is_not_touched(self):
-        github = FakeGitHub([self.mine(login="hitrec")])
+        github = FakeGitHub([self.mine(login="mallory")])
         self.run_comment(github)
         self.assertEqual(self.writes(github), [("POST", "/issues/7/comments")])
 
     def test_nothing_changed_is_silent_but_old_comment_is_corrected(self):
-        side = {".": module("app", dep("ru.lib:a", "1.0"))}
+        side = {".": module("app", dep("org.lib:a", "1.0"))}
         quiet = FakeGitHub()
         _, _, summary = self.run_comment(quiet, lists(side, side))
         self.assertEqual(self.writes(quiet), [])
@@ -776,7 +778,7 @@ class Comment(unittest.TestCase):
 
 
 class Desk(http.server.BaseHTTPRequestHandler):
-    """Маленький GitHub: помнит комментарии и требует токен."""
+    """A tiny GitHub: remembers comments and asks for a token."""
 
     store: ClassVar[list] = []
 
@@ -808,35 +810,35 @@ class RealHttp(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        api = bot.GitHub("t", "komanda/primer", f"http://127.0.0.1:{server.server_port}")
+        api = bot.GitHub("t", "acme/example", f"http://127.0.0.1:{server.server_port}")
         with mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}):
             said = [bot.publish(api, 7, f"{bot.MARKER}\n{body}", True, "changes", Comment.LOGIN)
-                    for body in ("первый", "второй", "второй")]
+                    for body in ("first", "second", "second")]
         self.assertEqual(said, ["log-created", "log-updated", "log-same"])
-        self.assertEqual([c["body"] for c in Desk.store], [f"{bot.MARKER}\nвторой"])
+        self.assertEqual([c["body"] for c in Desk.store], [f"{bot.MARKER}\nsecond"])
 
 
 def command(mode):
-    """Команда задачи — та самая строка из action.yml, которую запустит раннер."""
+    """The command of a job: the very line from action.yml that the runner will start."""
     found = re.findall(r"run: >-\n((?: {8}.*\n)+)", (ROOT / "action.yml").read_text(encoding="utf-8"))
     return next(" ".join(block.split()) for block in found if f'verdandi.py" {mode}' in block)
 
 
 class Refusal(http.server.BaseHTTPRequestHandler):
-    """GitHub, который не даёт писать: ответы — как у настоящего."""
+    """A GitHub that does not let the bot write; the answers are like the real ones."""
     calls: ClassVar[list] = []
     mode = ""
 
     def answer(self):
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
         self.calls.append(self.command)
-        if self.mode == "оборвать":
+        if self.mode == "hang up":
             self.connection.close()
             return
         code, body = 200, "[]"
-        if self.mode == "не JSON":
+        if self.mode == "not JSON":
             body = "<html>Unicorn!</html>"
-        elif self.mode == "нельзя ничего" or self.command != "GET":
+        elif self.mode == "nothing allowed" or self.command != "GET":
             code, body = 403, json.dumps({"message": "Resource not accessible by integration", "status": "403"})
         self.send_response(code)
         self.end_headers()
@@ -849,7 +851,7 @@ class Refusal(http.server.BaseHTTPRequestHandler):
 
 
 class NoRights(unittest.TestCase):
-    """Форк и токен без права писать: проверка зелёная, итог — в сводке прогона."""
+    """A fork, or a token without the right to write: the check is green, the result is in the run summary."""
 
     def setUp(self):
         Refusal.calls.clear()
@@ -858,21 +860,21 @@ class NoRights(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def job(self, mode="", head_repo="komanda/primer", language="ru"):
-        """Вторая задача целиком: событие, переменные раннера и команда из action.yml."""
+    def job(self, mode="", head_repo="acme/example", language="ru"):
+        """The whole second job: the event, the variables of the runner and the command from action.yml."""
         Refusal.mode = mode
         with tempfile.TemporaryDirectory() as folder:
             temp = Path(folder)
             (temp / "verdandi").mkdir()
             (temp / "verdandi" / "lists.json").write_text(json.dumps(sample()), encoding="utf-8")
-            repo = {"full_name": head_repo, "fork": head_repo != "komanda/primer"} if head_repo else None
-            event = {"action": "opened", "number": 7, "repository": {"full_name": "komanda/primer"},
+            repo = {"full_name": head_repo, "fork": head_repo != "acme/example"} if head_repo else None
+            event = {"action": "opened", "number": 7, "repository": {"full_name": "acme/example"},
                      "pull_request": {"number": 7, "head": {"ref": "main", "sha": "c" * 40, "repo": repo}}}
             (temp / "event.json").write_text(json.dumps(event), encoding="utf-8")
             env = {"PATH": os.environ["PATH"], "GITHUB_ACTION_PATH": str(ROOT), "RUNNER_TEMP": folder, "WHEN": "changes",
                    "SPEAK": language, "GITHUB_TOKEN": "t", "GITHUB_EVENT_PATH": str(temp / "event.json"),
-                   "GITHUB_REPOSITORY": "komanda/primer", "GITHUB_STEP_SUMMARY": str(temp / "summary.md"),
-                   "GITHUB_SERVER_URL": "https://primer.test", "GITHUB_RUN_ID": "5", "NO_PROXY": "127.0.0.1",
+                   "GITHUB_REPOSITORY": "acme/example", "GITHUB_STEP_SUMMARY": str(temp / "summary.md"),
+                   "GITHUB_SERVER_URL": "https://example.test", "GITHUB_RUN_ID": "5", "NO_PROXY": "127.0.0.1",
                    "GITHUB_API_URL": f"http://127.0.0.1:{self.server.server_port}", "PYTHONIOENCODING": "utf-8"}
             done = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", command("comment")], env=env, capture_output=True,
                                   text=True, check=False, encoding="utf-8")
@@ -880,16 +882,16 @@ class NoRights(unittest.TestCase):
             return done.returncode, done.stdout, (temp / "summary.md").read_text(encoding="utf-8")
 
     def test_fork(self):
-        # чужой репозиторий, репозиторий-тёзка у другого хозяина и форк, который уже удалили
-        for head_repo in ("chuzhoj/primer", "chuzhoj/primer-2", None):
+        # a fork with the same name, a fork with another name, and a fork that has been deleted
+        for head_repo in ("stranger/example", "stranger/example-2", None):
             code, out, summary = self.job(head_repo=head_repo)
-            self.assertEqual((code, Refusal.calls), (0, []), head_repo)  # в GitHub даже не стучимся
+            self.assertEqual((code, Refusal.calls), (0, []), head_repo)  # GitHub is not even called
             self.assertIn("::notice::PR из форка", out)
             self.assertIn("Сменили версию: 7 из 8", summary)
             self.assertIn("его слияние с коммитом `cccccccc`", summary)
 
     def test_read_only_token(self):
-        for mode, calls in (("", ["GET", "POST"]), ("нельзя ничего", ["GET"])):  # открытый репозиторий, закрытый
+        for mode, calls in (("", ["GET", "POST"]), ("nothing allowed", ["GET"])):  # a public repository, a private one
             Refusal.calls.clear()
             code, out, summary = self.job(mode)
             self.assertEqual((code, Refusal.calls), (0, calls))
@@ -898,7 +900,7 @@ class NoRights(unittest.TestCase):
             self.assertIn("Сменили версию: 7 из 8", summary)
 
     def test_github_in_trouble_is_not_our_red(self):
-        for mode, words in (("не JSON", "JSONDecodeError"), ("оборвать", "RemoteDisconnected")):  # раньше красило
+        for mode, words in (("not JSON", "JSONDecodeError"), ("hang up", "RemoteDisconnected")):  # once turned it red
             code, out, summary = self.job(mode)
             self.assertEqual(code, 0, mode)
             self.assertIn(f"::warning::GitHub не ответил как надо ({words})", out)
@@ -906,23 +908,23 @@ class NoRights(unittest.TestCase):
 
     def test_same_words_in_english(self):
         self.assertIn("::warning::GitHub answered 403, no comment", self.job(language="en")[1])
-        self.assertIn("::notice::Pull request from a fork", self.job(head_repo="chuzhoj/primer", language="en")[1])
+        self.assertIn("::notice::Pull request from a fork", self.job(head_repo="stranger/example", language="en")[1])
 
 
 FAKE_MVN = r'''#!/usr/bin/env python3
-"""Вместо Maven: читает список из deps.json рядом с pom.xml и кладёт дерево туда же, куда положил бы плагин."""
+"""Stands in for Maven: reads the list from deps.json next to pom.xml and puts the tree where the plugin would."""
 import json, os, sys
 root = os.path.dirname(sys.argv[sys.argv.index("-f") + 1])
 name = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("-DoutputFile="))
-if os.path.exists(os.path.join(root, "LOMAETSYA")):
-    print("[ERROR] ::error::сломано"); sys.exit(1)
+if os.path.exists(os.path.join(root, "BROKEN")):
+    print("[ERROR] ::error::broken"); sys.exit(1)
 for folder, inner, files in os.walk(root):
-    if folder != root and "OTDELNO" in files:  # не модуль этой сборки
+    if folder != root and "STANDALONE" in files:  # not a module of this build
         inner.clear(); continue
     if "deps.json" in files:
-        kids = [dict(groupId="ru.lib", artifactId=a, version=v, type="jar", scope="compile", classifier="", optional="false")
+        kids = [dict(groupId="org.lib", artifactId=a, version=v, type="jar", scope="compile", classifier="", optional="false")
                 for a, v in json.load(open(os.path.join(folder, "deps.json"))).items()]
-        tree = dict(groupId="ru.primer", artifactId=os.path.basename(folder), version="1", type="jar", scope="",
+        tree = dict(groupId="com.example", artifactId=os.path.basename(folder), version="1", type="jar", scope="",
                     classifier="", optional="false", children=kids)
         json.dump(tree, open(os.path.join(folder, name), "w"))
 '''
@@ -940,10 +942,10 @@ class Collect(unittest.TestCase):
         self.repo.mkdir()
         self.git("init", "-q", "-b", "main")
         self.save({"pom.xml": "<p/>\n", "app/pom.xml": "<a/>\n", "app/deps.json": '{"a": "1.0"}', "tools/pom.xml": "<t/>\n",
-                   "tools/deps.json": '{"t": "1.0"}', "tools/OTDELNO": ""})
+                   "tools/deps.json": '{"t": "1.0"}', "tools/STANDALONE": ""})
 
     def git(self, *args):
-        return subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@primer.test", *args],
+        return subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.test", *args],
                               check=True, capture_output=True, text=True).stdout
 
     def save(self, files):
@@ -951,7 +953,7 @@ class Collect(unittest.TestCase):
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text(body)
         self.git("add", "-A")
-        self.git("commit", "-qm", "правка")
+        self.git("commit", "-qm", "edit")
 
     def collect(self, *more):
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -960,11 +962,11 @@ class Collect(unittest.TestCase):
         return code, out.getvalue(), bot.load(self.root / "out" / "lists.json")
 
     def test_merge_is_compared_with_its_first_parent(self):
-        self.git("checkout", "-qb", "pravka")
+        self.git("checkout", "-qb", "feature")
         self.save({"app/pom.xml": "<b/>\n", "app/deps.json": '{"a": "2.0"}', "tools/pom.xml": "<u/>\n"})
         self.git("checkout", "-q", "main")
-        self.save({"chuzhoe/pom.xml": "<c/>\n"})  # пришло в основную ветку без нас — в сравнение попасть не должно
-        self.git("merge", "-q", "--no-ff", "-m", "слияние", "pravka")
+        self.save({"elsewhere/pom.xml": "<c/>\n"})  # came to the main branch without us and must stay out of the comparison
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "feature")
         code, _, data = self.collect()
         self.assertEqual(code, 0)
         self.assertEqual(data["changed"], 2)
@@ -975,19 +977,19 @@ class Collect(unittest.TestCase):
         self.assertEqual(self.git("status", "--short"), "")
 
     def test_pom_that_git_calls_binary(self):
-        """Строк в таком файле git не считает, но список библиотек построить это не мешает."""
+        """Git does not count lines in such a file, but that does not stop the bot from listing the libraries."""
         self.save({".gitattributes": "pom.xml binary\n", "app/pom.xml": "<b/>\n", "app/deps.json": '{"a": "2.0"}'})
         _, _, data = self.collect()
         self.assertEqual((data["changed"], data["lines"]), (1, [0, 0]))
         self.assertIn(" 1.0 → 2.0", bot.render(data)[1])
 
     def test_failed_maven_is_reported_not_hidden(self):
-        self.save({"app/pom.xml": "<b/>\n", "LOMAETSYA": ""})
+        self.save({"app/pom.xml": "<b/>\n", "BROKEN": ""})
         code, out, data = self.collect()
         self.assertEqual(code, 0)
         self.assertEqual(data["projects"][0]["sides"]["after"]["status"], "maven-failed")
         self.assertIn("не построен", out)
-        self.assertNotIn("[ERROR] ::error::", out)  # журнал Maven не должен отдавать команды раннеру
+        self.assertNotIn("[ERROR] ::error::", out)  # the Maven log must not give commands to the runner
         self.assertIn("Не смог построить список библиотек **после**", bot.render(data)[1])
 
     def shape(self, data):
@@ -998,7 +1000,7 @@ class Collect(unittest.TestCase):
         _, _, data = self.collect()
         self.assertEqual(self.shape(data), [("pom.xml", False, "ok", "ok"), ("tools/pom.xml", True, "ok", "ok")])
         self.assertEqual(data["unchecked"], [])
-        self.assertIn("`ru.lib:t` 1.0 → 2.0", bot.render(data)[1])
+        self.assertIn("`org.lib:t` 1.0 → 2.0", bot.render(data)[1])
 
     def test_untouched_project_outside_the_build_is_not_run(self):
         self.save({"app/pom.xml": "<b/>\n"})
@@ -1007,15 +1009,15 @@ class Collect(unittest.TestCase):
     def test_list_of_poms(self):
         self.save({"app/pom.xml": "<b/>\n"})
         for value in ("pom.xml, tools/pom.xml", "pom.xml\n./tools/pom.xml\n", "pom.xml,app/pom.xml,tools/pom.xml,tools/pom.xml"):
-            shape = self.shape(self.collect("--pom", value)[2])  # app — модуль корня, второй раз его не строим
+            shape = self.shape(self.collect("--pom", value)[2])  # app is a module of the root, so it is not built twice
             self.assertEqual(shape, [("pom.xml", False, "ok", "ok"), ("tools/pom.xml", False, "ok", "ok")], value)
-        for value in ("../chuzhoe/pom.xml", "/etc/pom.xml", "a/../../pom.xml", " , "):
-            with self.assertRaisesRegex(SystemExit, "^pom: "):  # наш отказ, а не случайная ошибка git
+        for value in ("../elsewhere/pom.xml", "/etc/pom.xml", "a/../../pom.xml", " , "):
+            with self.assertRaisesRegex(SystemExit, "^pom: "):  # our own refusal, not some error from Git
                 self.collect("--pom", value)
 
     def test_first_job_as_the_runner_starts_it(self):
         self.save({"app/pom.xml": "<b/>\n", "app/deps.json": '{"a": "2.0"}'})
-        temp = self.root / "папка с пробелом"
+        temp = self.root / "folder with a space"
         temp.mkdir()
         env = {"PATH": os.environ["PATH"], "HOME": str(self.root), "GITHUB_ACTION_PATH": str(ROOT), "RUNNER_TEMP": str(temp),
                "GITHUB_WORKSPACE": str(self.repo), "BASE": "HEAD^1", "POM": "pom.xml\ntools/pom.xml\n", "MAVEN": str(self.mvn),
@@ -1027,24 +1029,24 @@ class Collect(unittest.TestCase):
         self.assertEqual(len(bot.load(temp / "verdandi" / "lists.json")["projects"]), 2)
 
     def test_broken_main_build_does_not_stop_the_others(self):
-        self.save({"LOMAETSYA": "", "app/pom.xml": "<b/>\n"})
+        self.save({"BROKEN": "", "app/pom.xml": "<b/>\n"})
         _, _, data = self.collect("--pom", "pom.xml,tools/pom.xml")
         self.assertEqual(self.shape(data), [("pom.xml", False, "ok", "maven-failed"), ("tools/pom.xml", False, "ok", "ok")])
 
     def test_new_project_and_template_that_does_not_build(self):
-        self.save({"proba/pom.xml": "<n/>\n", "proba/deps.json": '{"n": "1"}', "proba/OTDELNO": "",
-                   "shablon/pom.xml": "<s/>\n", "shablon/LOMAETSYA": "", "shablon/x/pom.xml": "<x/>\n"})
+        self.save({"trial/pom.xml": "<n/>\n", "trial/deps.json": '{"n": "1"}', "trial/STANDALONE": "",
+                   "template/pom.xml": "<s/>\n", "template/BROKEN": "", "template/x/pom.xml": "<x/>\n"})
         _, _, data = self.collect()
-        self.assertEqual(self.shape(data)[1:], [("proba/pom.xml", True, "absent", "ok"),
-                                                ("shablon/pom.xml", True, "absent", "maven-failed")])
-        self.assertEqual(data["unchecked"], [])  # shablon/x лежит в упавшей сборке — о ней уже сказано
+        self.assertEqual(self.shape(data)[1:], [("template/pom.xml", True, "absent", "maven-failed"),
+                                                ("trial/pom.xml", True, "absent", "ok")])
+        self.assertEqual(data["unchecked"], [])  # template/x is inside the failed build, which has been reported already
         _, body = bot.render(data)
         self.assertIn("Новый проект: библиотек 1", body)
-        self.assertIn("`shablon/pom.xml` — не входит в основную сборку, а отдельно не построился", body)
+        self.assertIn("`template/pom.xml` — не входит в основную сборку, а отдельно не построился", body)
 
     def test_extra_projects_have_a_limit(self):
         self.save({f"p{i}/{name}": body for i in range(8)
-                   for name, body in (("pom.xml", "<n/>\n"), ("deps.json", '{"n": "1"}'), ("OTDELNO", ""))})
+                   for name, body in (("pom.xml", "<n/>\n"), ("deps.json", '{"n": "1"}'), ("STANDALONE", ""))})
         _, _, data = self.collect()
         self.assertEqual(len(data["projects"]), 1 + bot.MAX_AUTO)
         self.assertEqual(data["unchecked"], ["p5/pom.xml", "p6/pom.xml", "p7/pom.xml"])
@@ -1055,12 +1057,12 @@ class Collect(unittest.TestCase):
         self.mvn.write_text("#!/bin/sh\necho 'status code: 429, reason phrase: Too Many Requests (429)'\nexit 1\n")
         with mock.patch.object(bot.time, "sleep") as sleep, open(self.root / "log", "w+", encoding="utf-8") as log:
             status = bot.run_maven(str(self.mvn), self.repo, "pom.xml", "x.json", log, 30)
-        pauses = [c.args[0] for c in sleep.call_args_list if c.args[0] >= 1]  # мелкие паузы — самого subprocess
+        pauses = [c.args[0] for c in sleep.call_args_list if c.args[0] >= 1]  # the tiny pauses belong to subprocess itself
         self.assertEqual((status, pauses), ("maven-failed", [60, 180]))
 
     def test_no_maven(self):
         with open(self.root / "log", "w+", encoding="utf-8") as log:
-            self.assertEqual(bot.run_maven("/net/takogo/mvn", self.repo, "pom.xml", "x.json", log, 30), "no-maven")
+            self.assertEqual(bot.run_maven("/no/such/mvn", self.repo, "pom.xml", "x.json", log, 30), "no-maven")
 
 
 if __name__ == "__main__":

@@ -71,9 +71,9 @@ python3 verdandi.py comment --data /tmp/lists/lists.json
 
 It compares commits, not the working folder: the bot does not see uncommitted edits.
 
-Tests: `python3 -m unittest discover -s testy`. They need neither Maven nor the network. They run on every pull request and on
-`main`, together with the linter: [`proverki.yml`](../.github/workflows/proverki.yml).
+Tests: `python3 -m unittest discover -s tests`. They need neither Maven nor the network. They run on every pull request and on
+`main`, together with the linter: [`checks.yml`](../.github/workflows/checks.yml).
 
-The code comments and tests are in Russian. Everything the bot says is in the `WORDS` tables, in both languages.
+The code, its comments and the tests are in English. Everything the bot says is in the `WORDS` tables, in both languages.
 
 On your own machine you need Python (checked on 3.11–3.13) and Git; for Maven projects, Java and Maven too.

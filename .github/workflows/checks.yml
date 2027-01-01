@@ -1,0 +1,33 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main] # the badge in the README shows this run
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  tests: # one job for both: in a private repository every job costs at least a minute
+    name: Tests and linter
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # a test looks in the history for the commit example/verdandi.yml points to
+      - name: Tests
+        run: python3 -m unittest discover -s tests
+      - name: Linter
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lint"
+          "$RUNNER_TEMP/lint/bin/pip" install --quiet --no-deps --only-binary :all: --require-hashes -r .github/requirements-lint.txt
+          "$RUNNER_TEMP/lint/bin/ruff" check .

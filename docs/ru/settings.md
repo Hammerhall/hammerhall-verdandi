@@ -64,13 +64,15 @@ Renovate это понимают и сами предложат следующи
 ## Запуск у себя
 
 ```bash
-python3 verdandi.py collect --repo ../moj-proekt --base main --out /tmp/spiski --language ru
-python3 verdandi.py comment --data /tmp/spiski/lists.json --language ru
+python3 verdandi.py collect --repo ../my-project --base main --out /tmp/lists --language ru
+python3 verdandi.py comment --data /tmp/lists/lists.json --language ru
 ```
 
 Сравниваются коммиты, а не рабочая папка: незаписанные правки бот не увидит.
 
-Тесты: `python3 -m unittest discover -s testy`. Maven и сеть им не нужны. На каждый пул-реквест и на `main` они идут сами,
-вместе с линтером, — [`proverki.yml`](../../.github/workflows/proverki.yml).
+Тесты: `python3 -m unittest discover -s tests`. Maven и сеть им не нужны. На каждый пул-реквест и на `main` они идут сами,
+вместе с линтером, — [`checks.yml`](../../.github/workflows/checks.yml).
+
+Код, комментарии в нём и тесты — на английском. Всё, что бот говорит, — в таблицах `WORDS`, на двух языках.
 
 На своей машине нужны Python (проверено на 3.11–3.13) и Git, а для проектов на Maven — ещё Java и Maven.

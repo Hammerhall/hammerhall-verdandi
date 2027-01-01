@@ -1,4 +1,4 @@
-<!-- Issue first, code second: a pull request nobody agreed on may be closed without a review. We answer very slowly. -->
+<!-- Thank you for taking part! Issue first, code second: that way no work of yours is lost if the idea does not fit. -->
 
 Issue: #
 

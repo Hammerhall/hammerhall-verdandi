@@ -3,7 +3,7 @@
 <p align="center">
 <a href="https://github.com/marketplace/actions/hammerhall-verdandi"><img src="https://img.shields.io/badge/marketplace-Hammerhall%20Verdandi-3D1C52?logo=githubactions&amp;logoColor=white" alt="GitHub Marketplace: Hammerhall Verdandi"></a>
 <a href="https://github.com/Hammerhall/hammerhall-verdandi/releases"><img src="https://img.shields.io/github/v/release/Hammerhall/hammerhall-verdandi?color=3D1C52&amp;label=release" alt="Latest release"></a>
-<a href="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/proverki.yml"><img src="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/proverki.yml/badge.svg?branch=main" alt="Checks on main"></a>
+<a href="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/checks.yml"><img src="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks on main"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-3D1C52" alt="Licence: Apache 2.0"></a>
 </p>
 
@@ -123,11 +123,11 @@ Next to that, Verdandi is learning to open update pull requests itself, in group
   [Why it matters](docs/two-jobs.md).
 - **Works for forks.** No `pull_request_target`: without the right to write, the result stays in the run summary.
 - **Nothing to install.** Python and its standard library. You can read all of it before adding it: Maven is one file,
-  `verdandi.py`, and the other languages add `sverka.py` and the folder `yazyki`.
+  `verdandi.py`, and the other languages add `comparison.py` and the folder `ecosystems`.
 - **Pinned.** The bot is called by a full commit SHA, and so are the two actions it uses.
 
-It is young, but checked: on real projects its lists match `mvn dependency:tree` line by line, and for npm the names and versions
-match `npm query`. What changed from release to release is in the [changelog](CHANGELOG.md).
+It is young, but we already rely on it, and it is checked: on real projects its lists match `mvn dependency:tree` line by line,
+and for npm the names and versions match `npm query`. What changed from release to release is in the [changelog](CHANGELOG.md).
 
 ## Documentation
 
@@ -139,10 +139,22 @@ match `npm query`. What changed from release to release is in the [changelog](CH
 | [Families out of step](docs/families.md) | the twenty families it knows, and what it takes for normal |
 | [Limits](docs/limits.md) | what the bot does not see, and what a run costs |
 
+## Why it is built this way
+
+The ideas behind the bot are worked out step by step, with experiments you can repeat, in the [Hammerhall Ledger](https://hammerhall.io/en/ledger):
+
+- [How much access a check needs](https://hammerhall.io/en/ledger/assurance/4-token-rights): why there are two jobs, each with
+  permissions of its own.
+- [Pin GitHub Actions to a full SHA](https://hammerhall.io/en/ledger/assurance/5-pinned-actions): why you call the bot by a full SHA
+  and not by a tag.
+- [The license nobody read](https://hammerhall.io/en/ledger/assurance/9-dependency-license): what else a new library brings along.
+  The bot shows that it came; its terms are for you to read.
+
 ## Taking part
 
-Ideas and bug reports are welcome in [issues](https://github.com/Hammerhall/hammerhall-verdandi/issues). We read them and we
-do answer, but **very slowly**: it can take weeks or months. Please open an issue before you write code:
+Verdandi is in active use at Hammerhall, where it reads our own pull requests. One author develops it at a calm pace: every issue
+gets read, though an answer may take a while. Ideas and bug reports are welcome in
+[issues](https://github.com/Hammerhall/hammerhall-verdandi/issues). Before you write code, please open one too:
 [how it works here](CONTRIBUTING.md).
 
 Found a vulnerability? Report it [in private](SECURITY.md).

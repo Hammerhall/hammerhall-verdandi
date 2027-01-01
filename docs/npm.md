@@ -125,5 +125,5 @@ python3 verdandi.py collect --read-only --repo ../my-project --base main --out /
 python3 verdandi.py comment --data /tmp/lists/lists.json
 ```
 
-The code: [`yazyki/npm.py`](../yazyki/npm.py) reads the file, [`sverka.py`](../sverka.py) compares and writes. The format is described
+The code: [`ecosystems/npm.py`](../ecosystems/npm.py) reads the file, [`comparison.py`](../comparison.py) compares and writes. The format is described
 in the [npm documentation](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json).

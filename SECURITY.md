@@ -12,7 +12,8 @@ No such button? Open an ordinary issue with one line, “I need a private channe
 - how to repeat it: a short `pom.xml` or `package-lock.json`, or a file with the lists;
 - which SHA of the bot was in your workflow file.
 
-We look at such reports first, but we promise no date. A fix is an ordinary commit to the main branch; you put the new SHA in yourself.
+We look at such reports first. A fix is an ordinary commit to the main branch and gets a line in the [changelog](CHANGELOG.md); you put
+the new SHA in yourself.
 
 ## What we count as a vulnerability
 - a pull request made the bot write a link, markup or an `@mention` into the comment;
@@ -35,7 +36,8 @@ Maven executes code from the pull request. That is not a bug of the bot but the 
 - как повторить: короткий `pom.xml` или `package-lock.json` либо файл списков;
 - какой SHA бота стоял в вашем файле подключения.
 
-Такие сообщения смотрим первыми, но срока не обещаем. Исправление выходит обычным коммитом в основную ветку; обновлённый SHA вы ставите сами.
+Такие сообщения смотрим первыми. Исправление выходит обычным коммитом в основную ветку и попадает в [журнал](CHANGELOG.md#что-менялось);
+новый SHA вы ставите сами.
 
 ## Что считаем уязвимостью
 - пул-реквест заставил бота написать в комментарий ссылку, разметку или `@упоминание`;

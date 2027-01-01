@@ -3,7 +3,7 @@
 <p align="center">
 <a href="https://github.com/marketplace/actions/hammerhall-verdandi"><img src="https://img.shields.io/badge/marketplace-Hammerhall%20Verdandi-3D1C52?logo=githubactions&amp;logoColor=white" alt="GitHub Marketplace: Hammerhall Verdandi"></a>
 <a href="https://github.com/Hammerhall/hammerhall-verdandi/releases"><img src="https://img.shields.io/github/v/release/Hammerhall/hammerhall-verdandi?color=3D1C52&amp;label=release" alt="Последний выпуск"></a>
-<a href="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/proverki.yml"><img src="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/proverki.yml/badge.svg?branch=main" alt="Проверки на main"></a>
+<a href="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/checks.yml"><img src="https://github.com/Hammerhall/hammerhall-verdandi/actions/workflows/checks.yml/badge.svg?branch=main" alt="Проверки на main"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-3D1C52" alt="Лицензия: Apache 2.0"></a>
 </p>
 
@@ -123,11 +123,11 @@ jobs:
   [Зачем это нужно](docs/ru/two-jobs.md).
 - **Работает с форками.** `pull_request_target` не нужен: нет права писать — итог остаётся в сводке прогона.
 - **Ставить нечего.** Python и его стандартная библиотека. Всё можно прочитать до подключения: Maven — это один файл,
-  `verdandi.py`, остальные языки добавляют `sverka.py` и папку `yazyki`.
+  `verdandi.py`, остальные языки добавляют `comparison.py` и папку `ecosystems`.
 - **Точный адрес.** Бота зовут по полному SHA коммита, и оба действия внутри него — тоже.
 
-Он молодой, но проверенный: на настоящих проектах его списки построчно совпадают с `mvn dependency:tree`, а у npm имена и
-версии — с `npm query`. Что меняется от выпуска к выпуску — в [журнале](CHANGELOG.md#что-менялось).
+Он молодой, но уже работает у нас самих и проверен: на настоящих проектах его списки построчно совпадают с `mvn dependency:tree`,
+а у npm имена и версии — с `npm query`. Что меняется от выпуска к выпуску — в [журнале](CHANGELOG.md#что-менялось).
 
 ## Документация
 
@@ -139,10 +139,22 @@ jobs:
 | [Семьи вразнобой](docs/ru/families.md) | двадцать семей, которые он знает, и что считает нормой |
 | [Чего он не видит](docs/ru/limits.md) | границы и сколько стоит запуск |
 
+## Почему он так устроен
+
+Мысли, на которых держится бот, разобраны по шагам, с опытами, которые можно повторить у себя, в [Hammerhall Ledger](https://hammerhall.io/ledger):
+
+- [Сколько прав нужно проверке](https://hammerhall.io/ledger/assurance/4-token-rights) — почему задач две и у каждой свои права.
+- [Действия GitHub Actions только по SHA](https://hammerhall.io/ledger/assurance/5-pinned-actions) — почему бота зовут по полному SHA,
+  а не по метке.
+- [Лицензия, которую никто не читал](https://hammerhall.io/ledger/assurance/9-dependency-license) — что ещё приносит с собой новая
+  библиотека. Бот покажет, что она приехала, а её условия читать вам.
+
 ## Как участвовать
 
-Идеи и ошибки приносите в [задачи](https://github.com/Hammerhall/hammerhall-verdandi/issues). Мы их читаем и отвечаем, но **очень
-нескоро**: могут пройти недели и месяцы. Прежде чем писать код, откройте задачу: [как здесь всё устроено](CONTRIBUTING.md#как-участвовать).
+Verdandi активно используется внутри Hammerhall: он разбирает и наши собственные пул-реквесты. Развивает его один автор, в спокойном
+ритме: читаются все задачи, а ответ может прийти не сразу. Идеи и ошибки приносите в
+[задачи](https://github.com/Hammerhall/hammerhall-verdandi/issues). Перед тем как писать код, тоже откройте задачу:
+[как здесь всё устроено](CONTRIBUTING.md#как-участвовать).
 
 Нашли уязвимость — напишите [закрыто](SECURITY.md#безопасность).
 

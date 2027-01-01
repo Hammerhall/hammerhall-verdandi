@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Verdandi: какие библиотеки на самом деле сменили версию в этом PR.
+"""Verdandi: which libraries really changed version in this pull request.
 
-Две половины, у каждой своя задача в workflow:
+Two halves, each with its own job in the workflow:
 
-  collect  запускает Maven на коде PR и пишет списки в JSON. Прав нет, токена нет.
-  comment  кода проекта не видит. Читает JSON, проверяет каждое поле и пишет один комментарий.
+  collect  runs Maven on the code of the pull request and writes the lists to JSON. No permissions, no token.
+  comment  never sees the code of the project. Reads the JSON, checks every field and writes a single comment.
 
-Здесь Maven, GitHub и рамка комментария. Остальные языки — в sverka.py и папке yazyki: их списки уже лежат в файлах, и чужой
-код там не запускается. С настройкой ecosystems: maven бот туда не заглядывает.
+Maven, GitHub and the frame of the comment are here. The other languages are in comparison.py and the ecosystems folder: their
+lists already sit in files, so nobody else's code runs there. With ecosystems: maven the bot does not even look at them.
 
-JSON из первой половины — чужие данные: PR мог подменить в нём что угодно. Поэтому текст комментария
-целиком собирает вторая половина, а из файла берёт только то, что похоже на координаты библиотеки.
-Только стандартная библиотека Python, ставить ничего не нужно. Всё, что бот говорит, — в таблице WORDS в конце файла,
-на двух языках.
+The JSON from the first half is untrusted: the pull request could have put anything into it. So the second half builds the whole
+text of the comment by itself and takes from the file only what looks like library coordinates.
+Only the standard library of Python, nothing to install. Everything the bot says is in the WORDS table at the end of the file,
+in two languages.
 """
 from __future__ import annotations
 
@@ -37,22 +37,22 @@ from typing import NamedTuple
 
 PLUGIN = "org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree"
 MARKER = "<!-- verdandi -->"
-MODES = ("collect", "comment", "single")  # настройка mode; о любом другом слове говорит первый шаг в action.yml
+MODES = ("collect", "comment", "single")  # the mode setting; any other word is reported by the first step in action.yml
 FORMAT = 3
 MAX_JSON = 20 * 1024 * 1024
-MAX_NUMBER = 10**9  # больше ни строк, ни пакетов не бывает
-MAX_BODY = 60_000  # предел GitHub — 65 536 знаков
-SHOW = 12  # строк в одном разделе до «и ещё N»
-SPOILER = 250  # знаков на спойлер полного списка без самих строк
-REST = 25  # семей в строке «Остальное»
-MANY = 20  # проектов или путей в одной строке
-MAX_AUTO, AUTO_SECONDS = 5, 300  # проектов вне названных сборок и секунд на всех: задача не должна упереться в свой предел
+MAX_NUMBER = 10**9  # nobody has more lines or packages than this
+MAX_BODY = 60_000  # GitHub allows 65,536 characters
+SHOW = 12  # lines in one section before "and N more"
+SPOILER = 250  # characters a spoiler with a full list takes, not counting its rows
+REST = 25  # families in the line "The rest"
+MANY = 20  # projects or paths in one line
+MAX_AUTO, AUTO_SECONDS = 5, 300  # projects outside the named builds and seconds for all of them: the job has a limit of its own
 
-# ---------------------------------------------------------------- первая половина: списки
+# ---------------------------------------------------------------- first half: the lists
 
 
 def git(repo, *args):
-    # Имя файла бывает и не в UTF-8: surrogateescape доносит его до диска как есть.
+    # File names are not always UTF-8: surrogateescape carries them to the disk unchanged.
     done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", errors="surrogateescape",
                           check=False)
     if done.returncode:
@@ -61,7 +61,7 @@ def git(repo, *args):
 
 
 def run_maven(mvn, folder, pom, out_name, log, timeout, pauses=(60, 180)):
-    """Одно дерево. 429 от хранилища — не ошибка проекта: ждём и повторяем, но не больше двух раз."""
+    """One tree. A 429 from the repository is not the project's fault: wait and retry, but no more than twice."""
     command = [mvn, "-B", "-ntp", "-T1", "-f", str(folder / pom), PLUGIN,
                "-DoutputType=json", f"-DoutputFile={out_name}"]
     for pause in (*pauses, None):
@@ -86,7 +86,7 @@ def run_maven(mvn, folder, pom, out_name, log, timeout, pauses=(60, 180)):
 
 
 def read_modules(folder, out_name):
-    """Дерево каждого модуля → плоский список. via — прямая зависимость, которая принесла библиотеку."""
+    """The tree of every module → a flat list. via is the direct dependency that brought the library."""
     modules = {}
     for file in sorted(folder.rglob(out_name)):
         tree = json.loads(file.read_text(encoding="utf-8"))
@@ -103,7 +103,7 @@ def read_modules(folder, out_name):
 
 
 def pom_list(text):
-    """Настройка pom: один путь или несколько, через запятую или с новой строки."""
+    """The pom setting: one path or several, separated by commas or line breaks."""
     poms = []
     for item in filter(None, (part.strip() for part in re.split(r"[\n,]", text))):
         path = posixpath.normpath(item)
@@ -121,20 +121,20 @@ def folder_of(pom):
 
 
 def changed_poms(repo, base, head, poms):
-    """→ (какие pom.xml изменились, [строк добавлено, строк убрано])."""
+    """→ (which pom.xml files changed, [lines added, lines removed])."""
     changed, lines = [], [0, 0]
     rows = git(repo, "diff", "--no-renames", "--numstat", "-z", base, head, "--", ":(glob)**/pom.xml",
                *(f":(literal){pom}" for pom in poms)).split("\0")
     for row in filter(None, rows):
         plus, minus, path = row.split("\t", 2)
         changed.append(path)
-        if plus.isdigit():  # у двоичного файла (так его может назвать .gitattributes) вместо числа — «-»
+        if plus.isdigit():  # for a binary file (.gitattributes may call it that) Git prints "-" instead of a number
             lines = [lines[0] + int(plus), lines[1] + int(minus)]
     return changed, lines
 
 
 def seen_poms(projects):
-    """pom.xml всех модулей, которые вошли в проверенные сборки."""
+    """pom.xml of every module that belongs to the checked builds."""
     seen = {project["pom"] for project in projects}
     for project in projects:
         folders = {folder for side in project["sides"].values() for folder in side["modules"]} - {folder_of(project["pom"])}
@@ -143,27 +143,27 @@ def seen_poms(projects):
 
 
 def broken(project):
-    """[(сторона, статус)] — где список не построился."""
+    """[(side, status)] of the sides where the list could not be built."""
     return [(side, found["status"]) for side, found in project["sides"].items() if found["status"] in FAILED]
 
 
 def outside(changed, projects):
-    """Изменённые pom.xml, которых нет ни в одной из проверенных сборок."""
+    """Changed pom.xml files that belong to none of the checked builds."""
     seen = seen_poms(projects)
-    # Что входит в упавшую сборку, не узнать: молчим о её папке, потому что о самой сборке скажем.
+    # There is no telling what belongs to a failed build: say nothing about its folder, the build itself will be reported.
     fallen = [folder_of(project["pom"]) for project in projects if broken(project)]
     return [pom for pom in changed if pom not in seen
             and not any(folder == "." or pom.startswith(folder + "/") for folder in fallen)]
 
 
 def build(args, work, out, pom, number, auto=False, seconds=None):
-    """Списки одного проекта до и после правки."""
+    """The lists of one project before and after the edit."""
     sides = {}
     until = time.monotonic() + seconds if auto else None
     for side in ("before", "after"):
         folder, modules = work / side, {}
-        # Имя файла случайное: PR не сможет подложить готовый список под этим именем.
-        out_name = f"derevo-{secrets.token_hex(12)}.json"
+        # The file name is random: the pull request cannot plant a ready-made list under it.
+        out_name = f"deps-{secrets.token_hex(12)}.json"
         if not (folder / pom).is_file():
             status = "absent"
         else:
@@ -184,16 +184,16 @@ def build(args, work, out, pom, number, auto=False, seconds=None):
 
 
 def reading():
-    """Языки, которым ничего не надо запускать. Отдельно и по требованию: кому нужен один Maven, тому хватает этого файла."""
+    """Languages where nothing has to run. Loaded only on demand: for Maven alone this file is enough."""
     folder = str(Path(__file__).resolve().parent)
     if folder not in sys.path:
-        sys.path.insert(0, folder)  # python3 -I сам эту папку не добавляет
-    import sverka
-    return sverka
+        sys.path.insert(0, folder)  # python3 -I does not add this folder by itself
+    import comparison
+    return comparison
 
 
 def chosen(args):
-    """Настройка ecosystems → названные языки; пусто — решать по файлам PR."""
+    """The ecosystems setting → the languages named in it; empty means: decide by the files of the pull request."""
     named = set(filter(None, re.split(r"[\s,]+", args.ecosystems))) - {"auto"}
     if unknown := named - {"maven"} and named - {"maven", *reading().KINDS}:
         raise SystemExit(say("bad-ecosystem", names=", ".join(sorted(unknown))))
@@ -203,7 +203,7 @@ def chosen(args):
 
 
 def maven_wanted(named, repo, base, head, poms, touched, lists):
-    """Запускать ли Maven. Как и раньше — да, кроме PR, который тронул списки только других языков."""
+    """Whether to run Maven. Yes, as always, unless the pull request touched only the lists of other languages."""
     if named or touched:
         return not named or "maven" in named
     if lists["projects"] or lists["unread"]:
@@ -224,7 +224,7 @@ def collect(args):
     settings = git(repo, "diff", "--name-only", "-z", base, head, "--", ":(glob)**/.mvn/**").split("\0")
     touched = [*changed, *filter(None, settings)]
     if args.read_only:
-        not_run = touched if not named else []  # назвали языки сами — значит, о Maven не спрашивают
+        not_run = touched if not named else []  # the languages were named, so nobody asked about Maven
     elif maven_wanted(named, repo, base, head, poms, touched, lists):
         projects = maven_lists(args, repo, base, head, out, poms, changed)
     if not_run:
@@ -238,7 +238,7 @@ def collect(args):
 
 
 def maven_lists(args, repo, base, head, out, poms, changed):
-    """Списки всех сборок Maven: названных и тех, что правка тронула вне их."""
+    """The lists of all Maven builds: the named ones and those the edit touched outside them."""
     work, projects = Path(tempfile.mkdtemp(prefix="verdandi-")), []
     try:
         for side, revision in (("before", base), ("after", head)):
@@ -248,8 +248,8 @@ def maven_lists(args, repo, base, head, out, poms, changed):
                 print(say("log-twice", pom=pom))
             else:
                 projects.append(build(args, work, out, pom, len(projects) + 1))
-        # Правка тронула pom.xml вне названных сборок — проверяем его отдельно. Ближние к корню — первыми: дальние
-        # могут входить в них.
+        # The edit touched a pom.xml outside the named builds: check it separately. The ones closest to the root go first, because
+        # the deeper ones may be part of them.
         until, auto = time.monotonic() + AUTO_SECONDS, 0
         for pom in sorted(outside(changed, projects), key=lambda path: (path.count("/"), path)):
             left = until - time.monotonic()
@@ -264,7 +264,7 @@ def maven_lists(args, repo, base, head, out, poms, changed):
     return projects
 
 
-# ---------------------------------------------------------------- проверка чужого JSON
+# ---------------------------------------------------------------- checking the untrusted JSON
 
 WORD = re.compile(r"[A-Za-z0-9_.\-]{1,200}")
 VERSION = re.compile(r"[A-Za-z0-9_.\-+]{1,120}")
@@ -272,11 +272,11 @@ PATH = re.compile(r"[A-Za-z0-9_./\-]{1,200}")
 SHA = re.compile(r"[0-9a-f]{40}")
 SCOPES = {"compile", "runtime", "provided", "system", "test", ""}
 FAILED = {"maven-failed", "timeout", "no-maven", "empty"}
-STATUSES = {"ok", "absent", *FAILED}  # absent — такого pom.xml на этой стороне нет
+STATUSES = {"ok", "absent", *FAILED}  # absent: there is no such pom.xml on this side
 
 
 class BadData(ValueError):
-    """Файл списков не такой, каким его пишет collect."""
+    """The file with the lists is not what collect writes."""
 
 
 def need(value, pattern, what):
@@ -286,7 +286,7 @@ def need(value, pattern, what):
 
 
 def shown_path(path):
-    """Путь с пробелами или кириллицей — не нападение, но в комментарий его дословно не пускаем."""
+    """A path with spaces or non-Latin letters is not an attack, but it never goes into the comment as it is."""
     return path if isinstance(path, str) and PATH.fullmatch(path) else say("odd-path")
 
 
@@ -337,20 +337,20 @@ def load(path):
         raise BadData(say("bad-shape", error=type(error).__name__)) from error
 
 
-# ---------------------------------------------------------------- сравнение версий
+# ---------------------------------------------------------------- comparing versions
 
 QUALIFIERS = {"alpha": -5, "a": -5, "beta": -4, "b": -4, "milestone": -3, "m": -3, "rc": -2, "cr": -2,
               "snapshot": -1, "": 0, "final": 0, "ga": 0, "release": 0, "sp": 1}
 
 
 def version_key(version):
-    """Порядок версий, как у Maven, в объёме нужном боту: числа числами, буквы по известному списку."""
+    """The order of versions as in Maven, as far as the bot needs it: numbers as numbers, words by the known list."""
     key = []
     for part in re.findall(r"\d+|[a-z]+", version.lower()):
         if part.isdigit():
             key.append((2, int(part), ""))
             continue
-        drop_zeros(key)  # 2.0-rc1 и 2-rc1 — одно и то же
+        drop_zeros(key)  # 2.0-rc1 and 2-rc1 are the same version
         key.append((1, QUALIFIERS[part], "") if part in QUALIFIERS else (1, 2, part))
     return drop_zeros(key)
 
@@ -363,7 +363,7 @@ def drop_zeros(key):
 
 def compare_versions(left, right):
     a, b = version_key(left), version_key(right)
-    empty = (1, 0, "")  # 1.0 старше 1.0-rc1, но младше 1.0.1 и 1.0-sp1
+    empty = (1, 0, "")  # 1.0 is newer than 1.0-rc1 but older than 1.0.1 and 1.0-sp1
     for i in range(max(len(a), len(b))):
         x, y = a[i] if i < len(a) else empty, b[i] if i < len(b) else empty
         if x != y:
@@ -375,15 +375,15 @@ def step(before, after):
     if compare_versions(before, after) > 0:
         return "down"
     first = [int(m.group()) if (m := re.match(r"\d+", v)) else -1 for v in (before, after)]
-    # Версии-даты (20261213) меняют первое число каждый год — это не скачок.
+    # Date versions (20261213) get a new first number every year, and that is not a jump.
     return "major" if first[0] != first[1] and max(first) < 1900 else "up"
 
 
-# ---------------------------------------------------------------- семьи
+# ---------------------------------------------------------------- families
 
-# Семья — библиотеки, которые выходят вместе, под одним номером, и перечислены в общем BOM. Строка таблицы: имя, сколько
-# первых чисел версии должны совпасть, «группа:имя» участника. Кто живёт в той же группе, но нумеруется сам
-# (netty-tcnative, micrometer-tracing), в семью не входит. Таблица сверена с настоящими BOM — testy/bom.json.
+# A family is a set of libraries released together, under one number, and listed in one BOM. A row of the table: the name, how
+# many leading numbers of the version must match, the "group:name" of a member. Neighbours in the group with numbers of their own
+# (netty-tcnative, micrometer-tracing) do not belong to the family. The table is checked against real BOMs: tests/bom.json.
 FAMILIES = [(title, depth, re.compile(member)) for title, depth, member in (
     ("Jackson 2", 2, r"com\.fasterxml\.jackson(\.\w+)*:.+"),
     ("Jackson 3", 2, r"tools\.jackson(\.\w+)*:.+"),
@@ -391,7 +391,7 @@ FAMILIES = [(title, depth, re.compile(member)) for title, depth, member in (
     ("Spring Boot", 2, r"org\.springframework\.boot:.+"),
     ("Spring Security", 2, r"org\.springframework\.security:spring-security-(?!oauth2-authorization-server|rsa|jwt).+"),
     ("JUnit", 2, r"org\.junit\.(jupiter|platform|vintage):.+"),
-    ("Netty", 3, r"io\.netty:(?!netty-tcnative).+"),  # второе число у Netty, Tomcat и Jetty не меняется годами
+    ("Netty", 3, r"io\.netty:(?!netty-tcnative).+"),  # the second number of Netty, Tomcat and Jetty stands still for years
     ("Tomcat", 3, r"org\.apache\.tomcat(\.embed)?:tomcat-.+"),
     ("Jetty", 3, r"org\.eclipse\.jetty(\.(websocket|http2|http3|fcgi|compression|ee\d*)(\.\w+)*)?:(?!jetty-reactive).+"),
     ("Log4j", 2, r"org\.apache\.logging\.log4j:(?!log4j-(flume-ng|api-kotlin|api-scala)).+"),
@@ -401,7 +401,7 @@ FAMILIES = [(title, depth, re.compile(member)) for title, depth, member in (
     ("Micrometer", 2, r"io\.micrometer:micrometer-(?!tracing).+"),
     ("gRPC", 2, r"io\.grpc:(?!grpc-kotlin).+"),
     ("Protobuf", 2, r"com\.google\.protobuf:protobuf-.+"),
-    ("Kotlin", 2, r"org\.jetbrains\.kotlin:(?!kotlin-stdlib-(common|jdk7|jdk8)$).+"),  # эти три — пустые оболочки
+    ("Kotlin", 2, r"org\.jetbrains\.kotlin:(?!kotlin-stdlib-(common|jdk7|jdk8)$).+"),  # these three are empty shells
     ("Groovy", 2, r"org\.apache\.groovy:.+"),
     ("AWS SDK", 2, r"software\.amazon\.awssdk:.+"),
     ("Testcontainers", 2, r"org\.testcontainers:.+"),
@@ -409,24 +409,24 @@ FAMILIES = [(title, depth, re.compile(member)) for title, depth, member in (
 
 
 def family(group, artifact):
-    """→ (имя семьи, сколько чисел версии сверять) или None."""
+    """→ (name of the family, how many numbers of the version to compare) or None."""
     return next(((title, depth) for title, depth, rule in FAMILIES if rule.fullmatch(f"{group}:{artifact}")), None)
 
 
 def release_line(title, depth, version):
-    """Линия выпусков: 2.21.4 и 2.21 — одна и та же, 2.21 и 2.18 — разные."""
+    """The release line: 2.21.4 and 2.21 are on the same one, 2.21 and 2.18 are not."""
     found = re.match(r"\d+(\.\d+)*", version)
     numbers = ([int(n) for n in found.group().split(".")] if found else [])[:depth]
     numbers += [0] * (depth - len(numbers))
     if title == "JUnit" and numbers[0] == 1:
-        numbers[0] = 5  # до JUnit 6 одна и та же линия звалась Jupiter 5.12 и Platform 1.12
+        numbers[0] = 5  # before JUnit 6 the same line was called Jupiter 5.12 and Platform 1.12
     return tuple(numbers)
 
 
 def mixed_families(modules):
-    """семья → ({линия: (версии, библиотеки)}, модули), если в одном модуле встретились разные линии.
+    """family → ({line: (versions, libraries)}, modules), if different lines met in one module.
 
-    Смотрим по модулю: у каждого свой classpath, и разные линии в разных модулях друг другу не мешают.
+    Checked module by module: each has its own classpath, so different lines in different modules do not clash.
     """
     mixed = {}
     for place, module in sorted(modules.items()):
@@ -436,7 +436,7 @@ def mixed_families(modules):
                 members[known].add((artifact, version, release_line(*known, version)))
         for (title, _), found in members.items():
             lines = {line for artifact, _, line in found if artifact != "jackson-annotations"}
-            # Аннотации у Jackson 2 и 3 общие, и третий тянет их вперёд: новее остальных — норма, старше — нет.
+            # Jackson 2 and 3 share the annotations, and 3 pulls them forward: newer than the rest is normal, older is not.
             kept = {m for m in found if m[0] != "jackson-annotations" or not lines or m[2] <= max(lines)}
             if len({line for _, _, line in kept}) < 2:
                 continue
@@ -449,20 +449,20 @@ def mixed_families(modules):
     return mixed
 
 
-# ---------------------------------------------------------------- сравнение списков
+# ---------------------------------------------------------------- comparing the lists
 
 PRODUCT, BUILD, TESTS = "product", "build", "tests"
 
 
 def area(uses):
-    """Куда попадает библиотека, если смотреть на все модули сразу."""
+    """Where the library ends up, looking at all modules at once."""
     if any(scope in ("compile", "runtime", "") and not optional for _, scope, optional, _ in uses.values()):
         return PRODUCT
     return BUILD if any(scope != "test" for _, scope, _, _ in uses.values()) else TESTS
 
 
 def by_library(modules, own):
-    """библиотека → {модуль: (версия, область, optional, via)}; собственные модули проекта не считаем."""
+    """library → {module: (version, scope, optional, via)}; the project's own modules do not count."""
     found = defaultdict(dict)
     for name, module in modules.items():
         for key, version, scope, optional, via in module["deps"]:
@@ -506,25 +506,25 @@ def compare(project):
     mixed_before = mixed_families(before_modules)
     for title, (lines, where) in sorted(mixed_families(after_modules).items()):
         same = title in mixed_before and mixed_before[title][0] == lines
-        where = where if len(after_modules) > 1 else []  # модуль один — называть его незачем
+        where = where if len(after_modules) > 1 else []  # a single module needs no name
         result["mixed_old" if same else "mixed_new"].append((title, lines, where, title in mixed_before))
     return result
 
 
 def any_via(uses):
     vias = sorted({use[3] for use in uses.values()})
-    return "" if "" in vias else vias[0]  # объявлена напрямую хоть где-то — «через» не нужно
+    return "" if "" in vias else vias[0]  # declared directly somewhere, so "via" is not needed
 
 
 def worst_step(old, new):
-    """Модуль за модулем, а если общих модулей нет — по крайним версиям. Важнее всего понижение."""
+    """Module by module; if none are in common, by the highest versions. A downgrade matters most."""
     pairs = [(old[m][0], new[m][0]) for m in old.keys() & new.keys() if old[m][0] != new[m][0]]
     pairs = pairs or [(versions(old)[-1], versions(new)[-1])]
     kinds = {step(*pair) for pair in pairs}
     return next(kind for kind in ("down", "major", "up") if kind in kinds)
 
 
-# ---------------------------------------------------------------- текст
+# ---------------------------------------------------------------- text
 
 def name(key):
     group, artifact, kind, classifier = key
@@ -532,12 +532,12 @@ def name(key):
     return f"`{group}:{artifact}{extra}`"
 
 
-# Из простого текста GitHub сам делает ссылки: из www.…, GH-26 и SHA коммита, а из _так_ — курсив. Версия бывает и такой.
+# In plain text GitHub makes links out of www.…, GH-26 and commit SHAs, and italics out of _this_. A version can look like that.
 TRICKY = re.compile(r"www\.|(?<![0-9a-z])(GH-[0-9]|[0-9a-f]{7,}(?![0-9a-z])|_)|_(?![0-9a-z])", re.I)
 
 
 def shown(version):
-    """Обычную версию пишем как есть, похожую на ссылку — в кавычках для кода: там GitHub ссылок не ищет."""
+    """An ordinary version is written as it is; one that looks like a link goes into code quotes, where GitHub makes no links."""
     return f"`{version}`" if TRICKY.search(version) else version
 
 
@@ -546,17 +546,17 @@ def joined(versions):
 
 
 def marked(names, limit):
-    """`app`, `db` и ещё 3"""
+    """`app`, `db` and 3 more"""
     return ", ".join(f"`{n}`" for n in names[:limit]) + (say("more", count=len(names) - limit) if len(names) > limit else "")
 
 
 def places(where):
-    """1.4.0 в `app`; 1.6.0 в `db`"""
+    """1.4.0 in `app`; 1.6.0 in `db`"""
     return "; ".join(say("at", version=shown(version), modules=marked(modules, 4)) for version, modules in where.items())
 
 
 def mixture(lines, where):
-    """2.21.4 — `databind`; 2.18.6 — `core`, `jsr310` (в `app`)"""
+    """2.21.4 — `databind`; 2.18.6 — `core`, `jsr310` (in `app`)"""
     parts = [f"{joined(sorted(found, key=version_key, reverse=True))} — {marked(sorted(artifacts), 5)}"
              for _, (found, artifacts) in sorted(lines.items(), reverse=True)]
     return "; ".join(parts) + (say("in-modules", modules=marked(where, 4)) if where else "")
@@ -571,7 +571,7 @@ def limited(rows, limit=SHOW):
 
 
 def families(changed):
-    """Одна строка на семью: 15 модулей Spring с одинаковым скачком читаются как одно событие."""
+    """One line per family: 15 Spring modules with the same jump read as one event."""
     groups = defaultdict(list)
     for key, old, new, where, _, kind in changed:
         groups[(where, key[0], joined(old), joined(new), kind)].append(key)
@@ -584,7 +584,7 @@ def families(changed):
 
 
 def fallen(down):
-    """Понизившиеся: одинаковый скачок у библиотек одной группы — одна строка. Через кого — если это у всех один и тот же."""
+    """Downgrades: the same step in libraries of one group is one line. "via" is added only if it is the same for all of them."""
     groups = defaultdict(list)
     for row in down:
         groups[(row[3], row[0][0], joined(row[1]), joined(row[2]))].append(row)
@@ -593,7 +593,7 @@ def fallen(down):
 
 
 def namesakes(diff):
-    """Имена, под которыми в списке стоят библиотеки разных групп: их коротко не называем."""
+    """Names that libraries of different groups share in this list: these are never shortened."""
     groups = defaultdict(set)
     for row in (*diff["changed"], *diff["added"], *diff["removed"]):
         groups[row[0][1]].add(row[0][0])
@@ -601,7 +601,7 @@ def namesakes(diff):
 
 
 def arrivals(rows, word, twins=frozenset()):
-    """Добавленное и убранное — по тому, кто принёс: одна строка `poi` и с ней 8 вместо девяти строк."""
+    """Added and removed, grouped by who brought them: one line, `poi` and 8 with it, instead of nine lines."""
     groups = defaultdict(list)
     for key, found, where, via in rows:
         groups[via or ":".join(key[:2])].append((key, found, where, via))
@@ -626,7 +626,7 @@ def note(where):
 
 
 def compared(data, commit):
-    """Что с чем сравнили. В PR проверка собирает слияние — коммит, которого у автора нет: называем и его собственный."""
+    """What was compared with what. A pull request is checked as a merge, a commit its author does not have: name theirs too."""
     base, head = data["base"][:8], data["head"]
     if SHA.fullmatch(commit) and commit != head:
         return say("merge", base=base, commit=commit[:8])
@@ -634,7 +634,7 @@ def compared(data, commit):
 
 
 def headline(project, diff, down, size):
-    """Первые строки проекта: сколько чего сменилось."""
+    """The first lines of a project: how much of what has changed."""
     before, after = (project["sides"][side]["status"] for side in ("before", "after"))
     if before == after == "absent":
         return [say("no-such-pom")]
@@ -659,7 +659,7 @@ def different(diff):
 
 
 def section(project, size=""):
-    """Один проект → (есть ли о чём писать, строки текста, строки полного списка)."""
+    """One project → (is there anything to say, lines of text, rows of the full list)."""
     if failed := broken(project):
         return True, [say(f"failed-{side}", why=say(status)) for side, status in failed], []
     absent = [side for side, found in project["sides"].items() if found["status"] == "absent"]
@@ -676,7 +676,7 @@ def section(project, size=""):
     for place in (PRODUCT, BUILD, TESTS):
         if jumps := [text for w, _, _, text in families(major) if w == place]:
             rows.append(say("jump", area=say(place), what=some(jumps)))
-    if not absent:  # у нового проекта «добавлено» всё: перечислять это по одной незачем
+    if not absent:  # in a new project everything is "added": no point in listing it one by one
         twins = namesakes(diff)
         rows += arrivals(diff["added"], "added", twins) + arrivals(diff["removed"], "removed", twins)
     if rows:
@@ -702,7 +702,7 @@ def spoiler(title, rows):
 
 
 def full_list(table, room, columns):
-    """Полный список под спойлером — сколько строк поместится."""
+    """The full list under a spoiler, as many rows as fit."""
     if not table:
         return ""
     rows = [columns, "|---|---|---|---|"]
@@ -717,13 +717,13 @@ def full_list(table, room, columns):
 
 
 def not_checked(data):
-    """Чего бот не видел, он говорит сам: его молчание прочтут как «ничего не изменилось». → (строка, звать ли ради неё)."""
+    """What the bot has not seen it says itself: silence would read as "nothing changed". → (line, is it worth a comment)."""
     texts = [say("outside-broken", pom=p["pom"], why=say(broken(p)[0][1])) for p in data["projects"] if p["auto"] and broken(p)]
     texts += [say("outside", pom=pom) for pom in data["unchecked"]]
     quiet = [say("not-run", what=marked(data["not_run"], 4))] if data["not_run"] else []
     more, urgent = reading().missed(data["lists"]) if data["lists"] else ([], False)
     loud = bool(texts) or urgent
-    every = [*texts, *more, *quiet]  # quiet — заодно: сам по себе комментария не заводит
+    every = [*texts, *more, *quiet]  # quiet comes along with the rest: it never starts a comment on its own
     return say("not-checked", what=row(every, "; ")) if every else "", loud
 
 
@@ -732,11 +732,11 @@ def row(texts, between=", "):
 
 
 class View(NamedTuple):
-    """Один проект любого языка: рамке комментария больше ничего знать не нужно."""
+    """One project in any language: the frame of the comment needs to know nothing else."""
     title: str
-    text: object  # (правка словами) → есть ли о чём писать, строки текста, строки полного списка
-    total: object  # () → сколько библиотек после правки
-    columns: str  # шапка полного списка
+    text: object  # (the edit in words) → is there anything to say, lines of text, rows of the full list
+    total: object  # () → how many libraries there are after the edit
+    columns: str  # header of the full list
 
 
 def views(data):
@@ -747,7 +747,7 @@ def views(data):
 
 
 def edit_size(data):
-    """Правка словами: сколько файлов и строк в них."""
+    """The edit in words: how many files, how many lines in them."""
     sizes = []
     if data["changed"]:
         sizes = [say("size", files=count("pom-files", data["changed"]), plus=data["lines"][0], minus=data["lines"][1])]
@@ -757,11 +757,11 @@ def edit_size(data):
 
 
 def render(data, run_url="", commit=""):
-    """→ (есть ли о чём писать, текст комментария). commit — последний коммит автора PR."""
+    """→ (is there anything to say, text of the comment). commit is the author's latest commit in the pull request."""
     link = f" · [{say('run')}]({run_url})" if run_url else ""
     foot = f"\n<sub>{say('foot', what=compared(data, commit))}{link}</sub>\n"
     size, found, (missed, news) = edit_size(data), views(data), not_checked(data)
-    parts, quiet = [], []  # часть — (текст, строки полного списка, шапка)
+    parts, quiet = [], []  # a part is (text, rows of the full list, header)
     if len(found) == 1:
         loud, lines, table = found[0].text(size)
         news = news or loud
@@ -779,7 +779,7 @@ def render(data, run_url="", commit=""):
     calm = say("quiet-projects", what=row(quiet)) if quiet else ""
     end = "".join(f"\n{text}\n" for text in (calm, missed) if text)
     room, body = MAX_BODY - len(end) - len(foot), ""
-    for number, (text, *_) in enumerate(parts):  # сначала место тексту, полным спискам — что осталось
+    for number, (text, *_) in enumerate(parts):  # text comes first, the full lists get the room that is left
         if number and len(text) + SPOILER > room:
             end = f"\n{say('lost-projects', count=len(parts) - number)}\n" + end
             parts = parts[:number]
@@ -792,20 +792,20 @@ def render(data, run_url="", commit=""):
     return news, plain(body + end) + foot
 
 
-# То, из чего GitHub делает ссылку или обращение к человеку. Список — на его странице Autolinked references and URLs.
+# What GitHub turns into a link or a mention. The list is on its page "Autolinked references and URLs".
 LINKS = re.compile(r"@|www\.|://|\]\(|#[0-9]|(?<![0-9a-z])(GH-[0-9]|(?=[0-9]*[a-f])[0-9a-f]{7,40}(?![0-9a-z]))", re.I)
 
 
 def plain(body):
-    """Второй замок после проверки полей: ни ссылок, ни @упоминаний. В обратных кавычках GitHub их не ищет, но в строке с
-    <summary> кавычки не действуют."""
+    """The second lock, after the field checks: no links, no @mentions. GitHub does not look for them inside backquotes, but in a
+    line with <summary> backquotes do not work."""
     open_text = "\n".join(line if "<summary>" in line else re.sub(r"`[^`]*`", "", line) for line in body.split("\n"))
     if found := LINKS.search(open_text):
         raise BadData(say("bad-value", what=f"«{found[0]}»"))
     return body
 
 
-# ---------------------------------------------------------------- вторая половина: комментарий
+# ---------------------------------------------------------------- second half: the comment
 
 
 class GitHub:
@@ -822,7 +822,7 @@ class GitHub:
             return json.load(answer)
 
     def own_comment(self, number, login):
-        """Свой прежний комментарий. Метку может вписать кто угодно, поэтому сверяем и автора."""
+        """The bot's own earlier comment. Anyone can write the mark, so the author is checked too."""
         for page in range(1, 31):
             batch = self.call("GET", f"/issues/{number}/comments?per_page=100&page={page}")
             for item in batch:
@@ -834,7 +834,7 @@ class GitHub:
 
 
 def publish(api, number, body, news, when, login):
-    """Один комментарий на PR: есть — обновить, нет — создать, сказать нечего — молчать."""
+    """One comment per pull request: update it if it exists, create it if not, stay silent if there is nothing to say."""
     mine = api.own_comment(number, login)
     if mine:
         if mine["body"].strip() == body.strip():
@@ -851,7 +851,8 @@ def comment(args, env=os.environ, api_class=GitHub):
     run_url = ""
     if env.get("GITHUB_RUN_ID"):
         run_url = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
-    # Номер PR и коммит автора берём из события, а не из файла: иначе PR мог бы писать в чужой PR.
+    # The pull request number and the author's commit come from the event, not from the file: otherwise one pull request could
+    # write into another.
     pull = None
     if env.get("GITHUB_EVENT_PATH"):
         with open(env["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
@@ -881,19 +882,19 @@ def comment(args, env=os.environ, api_class=GitHub):
     try:
         print(say(publish(api, int(pull["number"]), body, news, args.when, args.login)))
     except urllib.error.HTTPError as error:
-        # Чужой PR из-за бота красным не делаем: итог уже в сводке.
+        # The bot never turns somebody's pull request red: the result is already in the summary.
         print(say("log-refused", code=error.code) + (say("log-rights") if error.code in (403, 404) else ""))
-    except (OSError, http.client.HTTPException, ValueError) as error:  # нет связи, обрыв, вместо JSON — страница ошибки
+    except (OSError, http.client.HTTPException, ValueError) as error:  # no connection, a broken one, an error page for JSON
         print(say("log-offline", error=type(getattr(error, "reason", error)).__name__))
     return 0
 
 
-# ---------------------------------------------------------------- слова
+# ---------------------------------------------------------------- words
 
 LANGUAGES = ("en", "ru")
-# Всё, что бот говорит человеку: ключ → по-английски, по-русски. Кортеж — формы для счёта: 1, 2, 5.
+# Everything the bot says to people: key → English, Russian. A tuple holds plural forms: for 1 and 2; in Russian for 1, 2 and 5.
 WORDS = {
-    # комментарий
+    # the comment
     "title": ("### What actually changed", "### Что приехало"),
     "size": ("{files}, +{plus} −{minus}", "{files}, +{plus} −{minus}"),
     "pom-files": (("{} `pom.xml` file", "{} `pom.xml` files"),
@@ -969,7 +970,7 @@ WORDS = {
     "merge": ("`{base}` and its merge with commit `{commit}`", "`{base}` и его слияние с коммитом `{commit}`"),
     "run": ("run", "прогон"),
     "odd-path": ("(path with special characters)", "(путь с особыми знаками)"),
-    # журнал прогона
+    # the log of the run
     "log-side": ("{pom}, {side}: {status}, modules: {count}", "{pom}, {side}: {status}, модулей {count}"),
     "log-failed": ("::warning::No “{side}” list ({status}), the log is {log}",
                    "::warning::Список «{side}» не построен ({status}), журнал — {log}"),
@@ -990,7 +991,7 @@ WORDS = {
     "log-rights": (" Check the pull-requests: write permission.", " Проверьте право pull-requests: write."),
     "log-offline": ("::warning::GitHub did not answer properly ({error}), the result is in the run summary.",
                     "::warning::GitHub не ответил как надо ({error}), итог — в сводке прогона."),
-    # отказы
+    # refusals
     "bad-file": ("::error::Lists rejected: {why}", "::error::Списки не приняты: {why}"),
     "bad-value": ("unexpected value: {what}", "недопустимое значение: {what}"),
     "bad-size": ("the file is too big", "файл списков слишком большой"),
@@ -1010,18 +1011,18 @@ language = "en"
 
 
 def speak(chosen):
-    """Язык всех сообщений — один на запуск."""
+    """The language of every message, one for the whole run."""
     global language
     language = chosen
 
 
 def say(key, words=WORDS, **values):
-    """words — своя таблица у соседнего файла; язык на всех один."""
+    """words is the table of another file; the language is common to all."""
     return words[key][LANGUAGES.index(language)].format(**values)
 
 
 def count(key, number, words=WORDS):
-    """1 библиотека, 2 библиотеки, 5 библиотек; 1 library, 2 libraries."""
+    """1 library, 2 libraries; Russian has three forms, for 1, 2 and 5."""
     forms = words[key][LANGUAGES.index(language)]
     if language == "ru":
         tail, tens = number % 10, number % 100
@@ -1061,6 +1062,7 @@ def main(argv=None):
 
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(errors="backslashreplace")  # в журнал попадают имена файлов, а они бывают любыми
-    sys.modules["verdandi"] = sys.modules[__name__]  # sverka.py должен позвать этот же экземпляр, а не второй: язык у них один
+        stream.reconfigure(errors="backslashreplace")  # file names end up in the log, and they can be anything
+    # comparison.py must import this very instance, not a second one: they share the language.
+    sys.modules["verdandi"] = sys.modules[__name__]
     sys.exit(main())
