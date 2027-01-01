@@ -83,7 +83,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: Hammerhall/hammerhall-verdandi@4fa01927b984c580490cb03d11f8f2a6c1d867c8 # v0.1.1
+      - uses: Hammerhall/hammerhall-verdandi@f48670b81a4933e83b2c887925c1d5c8fb763d3a # v0.1.2
         with:
           mode: collect
           language: ru
@@ -95,7 +95,7 @@ jobs:
     permissions:
       pull-requests: write # one comment; this job has no code and no secrets
     steps:
-      - uses: Hammerhall/hammerhall-verdandi@4fa01927b984c580490cb03d11f8f2a6c1d867c8 # v0.1.1
+      - uses: Hammerhall/hammerhall-verdandi@f48670b81a4933e83b2c887925c1d5c8fb763d3a # v0.1.2
         with:
           mode: comment
           language: ru
