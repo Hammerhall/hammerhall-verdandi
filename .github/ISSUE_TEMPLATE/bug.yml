@@ -1,0 +1,35 @@
+name: Something is wrong
+description: The bot wrote the wrong thing, wrote nothing, or broke the run
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We read every report and answer, but very slowly: it can take weeks or months.
+        Found a vulnerability? Not here, please: [report it in private](https://github.com/Hammerhall/hammerhall-verdandi/security/policy).
+        Можно писать по-русски.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect
+    validations:
+      required: true
+  - type: textarea
+    id: repeat
+    attributes:
+      label: How to repeat it
+      description: A small example that shows the problem, or a link to a public pull request
+    validations:
+      required: true
+  - type: input
+    id: sha
+    attributes:
+      label: Version of the bot
+      description: The SHA from the `uses:` line of your workflow file
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log of the run
+      description: Remove everything private first
+      render: text

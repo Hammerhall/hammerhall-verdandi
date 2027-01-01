@@ -462,20 +462,20 @@ class BadSamples(unittest.TestCase):
 
 
 def sample():
-    """Выдуманный проект из README: касса, склад и таблицы."""
+    """Выдуманный проект из README: лавка — касса, склад и таблицы. Имена английские: пример один на оба языка."""
     def platform(version):
-        return [dep(f"ru.primer.platforma:{x}", version) for x in ("yadro", "veb", "dannye", "zapusk")]
-    root = {".": module("koren")}
-    before = {**root, "kassa": module("kassa", *platform("4.1.0"), dep("ru.primer.utka:proverki", "7.5.0"),
-                                      dep("ru.primer.setka:klient", "5.2.1"), dep("ru.primer.proba:zhurnal", "1.0", "test"),
-                                      dep("ru.primer.baza:fajly", "1.4.0")), "sklad": module("sklad")}
-    excel = "ru.primer.tablicy:excel"
-    after = {**root, "kassa": module("kassa", *platform("4.2.0"), dep("ru.primer.utka:proverki", "7.3.0", via=excel),
-                                     dep("ru.primer.setka:klient", "6.0.0"), dep("ru.primer.proba:zhurnal", "1.1", "test"),
-                                     dep("ru.primer.baza:fajly", "1.4.0"), dep(excel, "5.4"),
-                                     dep("ru.primer.tablicy:cherty", "1.8", via=excel)),
-             "sklad": module("sklad", dep("ru.primer.baza:fajly", "1.6.0"))}
-    return lists(before, after, changed=("pom.xml", "kassa/pom.xml"), lines=(31, 2))
+        return [dep(f"com.example.platform:{x}", version) for x in ("core", "web", "data", "boot")]
+    root = {".": module("shop")}
+    before = {**root, "checkout": module("checkout", *platform("4.1.0"), dep("com.example.fonts:metrics", "7.5.0"),
+                                         dep("com.example.mail:client", "5.2.1"), dep("com.example.trial:journal", "1.0", "test"),
+                                         dep("com.example.storage:files", "1.4.0")), "warehouse": module("warehouse")}
+    excel = "com.example.sheets:excel"
+    after = {**root, "checkout": module("checkout", *platform("4.2.0"), dep("com.example.fonts:metrics", "7.3.0", via=excel),
+                                        dep("com.example.mail:client", "6.0.0"), dep("com.example.trial:journal", "1.1", "test"),
+                                        dep("com.example.storage:files", "1.4.0"), dep(excel, "5.4"),
+                                        dep("com.example.sheets:charts", "1.8", via=excel)),
+             "warehouse": module("warehouse", dep("com.example.storage:files", "1.6.0"))}
+    return lists(before, after, changed=("pom.xml", "checkout/pom.xml"), lines=(31, 2))
 
 
 class Languages(unittest.TestCase):
@@ -518,10 +518,10 @@ class Languages(unittest.TestCase):
             body = text(sample())[1]
             self.assertEqual(shown.strip(), body[len(bot.MARKER):body.index("<details>")].strip(), file)
 
-    def test_readmes_speak_of_the_same_settings(self):
+    def test_pages_speak_of_the_same_settings(self):
         settings = re.findall(r"^  ([a-z-]+):\n    description", (ROOT / "action.yml").read_text(encoding="utf-8"), re.M)
         self.assertIn("language", settings)
-        for _, file in self.README:
+        for file in ("docs/settings.md", "docs/ru/settings.md"):
             page = (ROOT / file).read_text(encoding="utf-8")
             self.assertEqual([x for x in settings if f"| `{x}` |" not in page], [], file)
 
@@ -542,7 +542,7 @@ class Languages(unittest.TestCase):
         for words in ("### What actually changed", "**New version: 7 of 8 · added 2 · removed 0 · downgraded 1**",
                       "Edit: 2 `pom.xml` files, +31 −2. Of the new versions: in the product — 6, tests only — 1.",
                       "Same libraries: 3 before the edit and 3 after, versions match",
-                      "`ru.primer.platforma` (4 libraries) 4.1.0 → 4.2.0",
+                      "`com.example.platform` (4 libraries) 4.1.0 → 4.2.0",
                       "Could not list the libraries **before** the edit: Maven ran out of time", "From tests into the product",
                       "Families out of step before this edit too: Jackson 2", "**Jackson 2** family is out of step",
                       "**New project, libraries: 3**", "**Not checked:** `e/pom.xml`", "`x/pom.xml` — this `pom.xml` is not",
@@ -583,9 +583,16 @@ class Example(unittest.TestCase):
     def test_example_and_readmes_name_one_release(self):
         named = [re.findall(r"hammerhall-verdandi@(\S+) # (.+)", (ROOT / file).read_text(encoding="utf-8"))
                  for file in ("primer/verdandi.yml", "README.md", "README.ru.md")]
-        self.assertEqual([len(found) for found in named], [2, 1, 1])
+        self.assertEqual([len(found) for found in named], [2, 2, 2])
         self.assertEqual(len({pair for found in named for pair in found}), 1)
         self.assertRegex(named[0][0][1], r"^v\d+\.\d+\.\d+$")
+
+    def test_readmes_carry_the_same_file(self):
+        """README просит скопировать файл целиком — значит, это он и есть, до буквы."""
+        example = (ROOT / "primer" / "verdandi.yml").read_text(encoding="utf-8")
+        for file, page_language in (("README.md", "en # or ru"), ("README.ru.md", "ru")):
+            shown = re.search(r"^```yaml\n(.+?)^```$", (ROOT / file).read_text(encoding="utf-8"), re.M | re.S)[1]
+            self.assertEqual(shown, example.replace("language: en # or ru", f"language: {page_language}"), file)
 
     def test_commit_is_real_and_understands_the_example(self):
         if self.git("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
@@ -602,6 +609,34 @@ class Example(unittest.TestCase):
                 self.assertEqual(tagged, sha, f"метка {version[0]} не на этом коммите")
 
 
+class Pages(unittest.TestCase):
+    """Страницы: ссылки внутри репозитория ведут на то, что есть; у каждой страницы docs — пара на втором языке."""
+
+    @staticmethod
+    def anchors(page):
+        titles = re.findall(r"^#+ (.+)$", re.sub(r"^```.*?^```$", "", page, flags=re.M | re.S), re.M)
+        return {re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-") for title in titles}
+
+    def test_links_lead_somewhere(self):
+        pages = [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md")]
+        self.assertGreater(len(pages), 10)
+        for page in pages:
+            words = page.read_text(encoding="utf-8")
+            for link in re.findall(r"\]\(([^)\s]+)\)|(?:href|src|srcset)=\"([^\"]+)\"", words):
+                path, _, anchor = "".join(link).partition("#")
+                if re.match(r"https?:", path):
+                    continue
+                with self.subTest(page=page.name, link=link):
+                    target = (page.parent / path).resolve() if path else page
+                    self.assertTrue(target.is_file())
+                    if anchor:
+                        self.assertIn(anchor, self.anchors(target.read_text(encoding="utf-8")))
+
+    def test_every_page_has_a_pair(self):
+        english, russian = ({p.name for p in (ROOT / folder).glob("*.md")} for folder in ("docs", "docs/ru"))
+        self.assertEqual(english, russian)
+
+
 class Marketplace(unittest.TestCase):
     """Чего GitHub Marketplace требует от action.yml. Списки цветов и значков — из документации GitHub, 31.12.2026."""
     COLORS = ("white", "black", "yellow", "blue", "green", "orange", "red", "purple", "gray-dark")
@@ -609,6 +644,7 @@ class Marketplace(unittest.TestCase):
     def test_name_icon_and_color(self):
         page = (ROOT / "action.yml").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"^name: (.+)$", page, re.M), ["Hammerhall Verdandi"])  # просто Verdandi уже занято
+        self.assertLess(len(re.search(r"^description: (.+)$", page, re.M)[1]), 125)  # длиннее Marketplace не берёт
         icon, color = re.search(r"^branding:\n  icon: (\S+)\n  color: (\S+)\n", page, re.M).groups()
         self.assertIn(icon, (ROOT / "testy" / "znachki.txt").read_text(encoding="utf-8").split())
         self.assertIn(color, self.COLORS)

@@ -12,15 +12,15 @@ No such button? Open an ordinary issue with one line, “I need a private channe
 - how to repeat it: a short `pom.xml` or a file with the lists;
 - which SHA of the bot was in your workflow file.
 
-We answer once a week. A fix is an ordinary commit to the main branch; you put the new SHA in yourself.
+We look at such reports first, but we promise no date. A fix is an ordinary commit to the main branch; you put the new SHA in yourself.
 
 ## What we count as a vulnerability
 - a pull request made the bot write a link, markup or an `@mention` into the comment;
 - the bot wrote to the wrong pull request or touched someone else's comment;
 - the job where Maven runs got the right to write.
 
-Maven executes code from the pull request. That is not a bug of the bot but the reason there are two jobs. More in the
-[README](README.md).
+Maven executes code from the pull request. That is not a bug of the bot but the reason there are two jobs. More on the page
+[Why two jobs](docs/two-jobs.md).
 
 # Безопасность
 
@@ -34,12 +34,12 @@ Maven executes code from the pull request. That is not a bug of the bot but the 
 - как повторить: короткий `pom.xml` или файл списков;
 - какой SHA бота стоял в вашем файле подключения.
 
-Отвечаем раз в неделю. Исправление выходит обычным коммитом в основную ветку; обновлённый SHA вы ставите сами.
+Такие сообщения смотрим первыми, но срока не обещаем. Исправление выходит обычным коммитом в основную ветку; обновлённый SHA вы ставите сами.
 
 ## Что считаем уязвимостью
 - пул-реквест заставил бота написать в комментарий ссылку, разметку или `@упоминание`;
 - бот написал не в тот пул-реквест или тронул чужой комментарий;
 - задача, где работает Maven, получила право писать.
 
-Maven исполняет код из пул-реквеста — это не ошибка бота, а причина, по которой задач две. Подробнее — в
-[README](README.ru.md).
+Maven исполняет код из пул-реквеста — это не ошибка бота, а причина, по которой задач две. Подробнее — на странице
+[Почему задач две](docs/ru/two-jobs.md).
