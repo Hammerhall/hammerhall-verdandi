@@ -42,7 +42,7 @@ def project(before, after, statuses=("ok", "ok"), pom="pom.xml", auto=False):
 
 
 def many(*projects, changed=("pom.xml",), lines=(1, 1), unchecked=()):
-    return {"format": 2, "base": BASE, "head": HEAD, "changed_poms": list(changed), "lines": list(lines),
+    return {"format": bot.FORMAT, "base": BASE, "head": HEAD, "changed_poms": list(changed), "lines": list(lines),
             "projects": list(projects), "unchecked": list(unchecked)}
 
 
@@ -113,6 +113,18 @@ class OneModule(unittest.TestCase):
                              {".": module("app", dep("ru.lib:gen", "1.1", optional=True))}))
         self.assertIn("Из сменивших версию: только сборка — 1.", body)
         self.assertNotIn("в продукт", body)
+
+    def test_downgrade_of_a_family_is_one_line(self):
+        """Пять библиотек одной группы с одинаковым понижением — одно событие; «через кого» — только если это один и тот же."""
+        def side(version, other, *vias):
+            return {".": module("app", *(dep(f"ru.big:m{i}", version, "test", via=via) for i, via in enumerate(vias)),
+                                dep("ru.big:z", other, "test"))}
+        for vias, tail in (((*[""] * 5,), ""), ((*["ru.x:y"] * 5,), " — через `ru.x:y`"), (("", *["ru.big:m0"] * 4), "")):
+            _, body = text(lists(side("1.5.1", "3.0", *vias), side("1.5.0", "2.0", *vias)))
+            self.assertIn(f"- ⬇️ Версия **понизилась**: `ru.big` (5 библиотек) 1.5.1 → 1.5.0 (только тесты){tail}\n", body)
+            self.assertIn("- ⬇️ Версия **понизилась**: `ru.big:z` 3.0 → 2.0 (только тесты)\n", body)
+            self.assertEqual(body.count("понизилась"), 2)
+            self.assertIn("понижено 6", body)
 
     def test_from_tests_to_product(self):
         news, body = text(lists({".": module("app", dep("ru.lib:mock", "1.0", "test"))},
@@ -224,12 +236,12 @@ class ManyProjects(unittest.TestCase):
                                self.one("proba", "1.0", "3.0", auto=True), changed=("kassa/pom.xml", "proba/pom.xml")))
         self.assertTrue(news)
         self.assertEqual(body.count(bot.MARKER), 1)
-        self.assertIn("Проверено проектов: 3, без изменений — 1. Правка: 2 файла `pom.xml`", body)
+        self.assertIn("Проверено: 3, без изменений — 1. Правка: 2 файла `pom.xml`", body)
         kassa, proba = body.index("#### `kassa/pom.xml`\n"), body.index("#### `proba/pom.xml` — отдельный проект\n")
         self.assertLess(kassa, body.index("`ru.lib:a` 1.0 → 1.1"))
         self.assertLess(body.index("`ru.lib:a` 1.0 → 1.1"), proba)
         self.assertLess(proba, body.index("`ru.lib:a` 1.0 → 3.0"))
-        self.assertIn("Библиотеки те же: `sklad/pom.xml` — 1.", body)
+        self.assertIn("Без изменений (число — сколько всего в списке): `sklad/pom.xml` — 1.", body)
 
     def test_versions_of_different_projects_do_not_argue(self):
         news, body = text(many(self.one("kassa", "1.0", "1.0"), self.one("sklad", "2.0", "2.0")))
@@ -268,7 +280,7 @@ class ManyProjects(unittest.TestCase):
 
     def test_nothing_is_dropped_in_silence(self):
         _, body = text(many(*(self.one(f"p{i}", "1", "1") for i in range(90)), unchecked=[f"x{i}/pom.xml" for i in range(300)]))
-        self.assertIn("Проверено проектов: 90, без изменений — 90.", body)
+        self.assertIn("Проверено: 90, без изменений — 90.", body)
         self.assertIn("`p19/pom.xml` — 1 и ещё 70.", body)
         self.assertIn("и ещё 280.", body)
         self.assertLess(len(body), 65_536)
@@ -279,7 +291,7 @@ class ManyProjects(unittest.TestCase):
         _, body = text(many(*(project(big(n, "1.0"), big(n, "2.0"), pom=f"p{n}/pom.xml") for n in range(50))))
         self.assertLess(len(body), 65_536)
         self.assertTrue(body.startswith(bot.MARKER))
-        self.assertIn("Не поместилось проектов", body)
+        self.assertIn("Не поместилось частей", body)
         self.assertTrue(body.rstrip().endswith("</sub>"))
 
 
@@ -429,7 +441,7 @@ class BadSamples(unittest.TestCase):
                 loaded(self.spoil(index, value))
 
     def test_broken_files_are_refused(self):
-        for raw in ({}, [], "x", {"format": 2}, {**self.good, "format": 1}, {**self.good, "head": "master"},
+        for raw in ({}, [], "x", {"format": bot.FORMAT}, {**self.good, "format": 1}, {**self.good, "head": "master"},
                     {**self.good, "projects": []}, {**self.good, "projects": [{"pom": "pom.xml", "auto": False, "sides": {}}]},
                     {**self.good, "lines": ["много"]}, lists({}, {}, statuses=("ok", "всё хорошо"))):
             with self.subTest(raw=str(raw)[:40]), self.assertRaises(bot.BadData):
@@ -961,6 +973,13 @@ class Collect(unittest.TestCase):
         self.assertEqual([(c[0][1], c[1], c[2]) for c in diff["changed"]], [("a", ["1.0"], ["2.0"])])
         self.assertEqual(self.git("worktree", "list").count("\n"), 1)
         self.assertEqual(self.git("status", "--short"), "")
+
+    def test_pom_that_git_calls_binary(self):
+        """Строк в таком файле git не считает, но список библиотек построить это не мешает."""
+        self.save({".gitattributes": "pom.xml binary\n", "app/pom.xml": "<b/>\n", "app/deps.json": '{"a": "2.0"}'})
+        _, _, data = self.collect()
+        self.assertEqual((data["changed"], data["lines"]), (1, [0, 0]))
+        self.assertIn(" 1.0 → 2.0", bot.render(data)[1])
 
     def test_failed_maven_is_reported_not_hidden(self):
         self.save({"app/pom.xml": "<b/>\n", "LOMAETSYA": ""})

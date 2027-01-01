@@ -19,7 +19,7 @@ the SHA of the bot from your workflow file. A vulnerability goes [in private](SE
 3. **You answer for every line.** Use an AI assistant if you like, but read, understand and run the result yourself. We close
    floods of generated code without a discussion.
 4. **Tests are green:** `python3 -m unittest discover -s testy`, and `ruff check .` is clean. They need neither the network nor a build tool.
-5. **Everything the bot says is in two languages**, in the `WORDS` table of `verdandi.py`. If you do not speak Russian, leave
+5. **Everything the bot says is in two languages**, in the `WORDS` tables of `verdandi.py` and `sverka.py`. If you do not speak Russian, leave
    the Russian line to us and say so.
 
 Only the Python standard library: the bot must stay something you can read before adding it. The comments in the code are in
@@ -50,7 +50,7 @@ Be kind and speak about the code, not the person. We remove rude comments and cl
 3. **Вы отвечаете за каждую строку.** Помощью нейросети пользоваться можно, но прочитайте, поймите и запустите всё сами. Поток
    сгенерированного кода закрываем без обсуждения.
 4. **Тесты зелёные:** `python3 -m unittest discover -s testy`, и `ruff check .` чист. Ни сеть, ни сборщик им не нужны.
-5. **Всё, что бот говорит, — на двух языках**, в таблице `WORDS` файла `verdandi.py`.
+5. **Всё, что бот говорит, — на двух языках**, в таблицах `WORDS` файлов `verdandi.py` и `sverka.py`.
 
 Только стандартная библиотека Python: бота должно быть можно прочитать до подключения.
 

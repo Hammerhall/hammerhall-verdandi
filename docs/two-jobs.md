@@ -19,8 +19,14 @@ event, does not call GitHub, and the result stays in the run summary. Dependabot
 permissions set on the job change that. If GitHub refuses or does not answer, the check is still green: a warning in the log, the
 result in the summary. The second job does turn red if the file with the lists is not what the first job writes.
 
+## When one job is enough
+
+For npm the bot only reads `package-lock.json`: there is nothing to run, so there is nothing to keep apart. `mode: single` does
+everything in one job, and Maven never starts in it, whatever the settings say. The lists are checked in the same way there.
+[How to add it](npm.md#add-it).
+
 ## Why Python
 
-It is already on GitHub's machines, and the standard library has everything needed. Nothing to install or build: one file, which
-you can read in full before adding it. Java would have to bring a JSON parser along, and Node would mean keeping up with the
+It is already on GitHub's machines, and the standard library has everything needed. Nothing to install or build, and you can read
+all of it before adding it: for Maven it is one file, `verdandi.py`. Java would have to bring a JSON parser along, and Node would mean keeping up with the
 runtime version in `action.yml`.

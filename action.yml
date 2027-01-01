@@ -5,13 +5,18 @@ branding:
   color: purple
 inputs:
   mode:
-    description: collect — list the libraries (first job), comment — write the comment (second job)
+    description: >-
+      collect — list the libraries (first job), comment — write the comment (second job); single — both in one job,
+      for lists that are read without running anything (npm), so Maven never runs in it
     required: true
+  ecosystems:
+    description: auto — whatever the pull request touched; or a list, maven, npm, one per line
+    default: auto
   base:
     description: What to compare with. For a pull request it is the first parent of the merge, so checkout needs fetch-depth 2
     default: HEAD^1
   pom:
-    description: Root pom.xml; for several separate builds, a list with one path per line
+    description: Maven only. Root pom.xml; for several separate builds, a list with one path per line
     default: pom.xml
   maven:
     description: How to run Maven
@@ -31,18 +36,38 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Stop at a mode that does not exist
+      if: inputs.mode != 'collect' && inputs.mode != 'comment' && inputs.mode != 'single'
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        SPEAK: ${{ inputs.language }}
+      run: >-
+        python3 -I "$GITHUB_ACTION_PATH/verdandi.py" stop --mode "$MODE" --language "$SPEAK"
     - name: List the libraries before and after
       if: inputs.mode == 'collect'
       shell: bash
       env:
         BASE: ${{ inputs.base }}
+        ECOSYSTEMS: ${{ inputs.ecosystems }}
         POM: ${{ inputs.pom }}
         MAVEN: ${{ inputs.maven }}
         TIMEOUT: ${{ inputs.timeout }}
         SPEAK: ${{ inputs.language }}
       run: >-
         python3 -I "$GITHUB_ACTION_PATH/verdandi.py" collect --repo "$GITHUB_WORKSPACE"
-        --base "$BASE" --pom "$POM" --mvn "$MAVEN" --timeout "$TIMEOUT" --language "$SPEAK" --out "$RUNNER_TEMP/verdandi"
+        --base "$BASE" --ecosystems "$ECOSYSTEMS" --pom "$POM" --mvn "$MAVEN" --timeout "$TIMEOUT"
+        --language "$SPEAK" --out "$RUNNER_TEMP/verdandi"
+    - name: List the packages before and after, running nothing
+      if: inputs.mode == 'single'
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        ECOSYSTEMS: ${{ inputs.ecosystems }}
+        SPEAK: ${{ inputs.language }}
+      run: >-
+        python3 -I "$GITHUB_ACTION_PATH/verdandi.py" collect --read-only --repo "$GITHUB_WORKSPACE"
+        --base "$BASE" --ecosystems "$ECOSYSTEMS" --language "$SPEAK" --out "$RUNNER_TEMP/verdandi"
     - name: Hand the lists to the second job
       if: inputs.mode == 'collect'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -59,7 +84,7 @@ runs:
         name: verdandi
         path: ${{ runner.temp }}/verdandi
     - name: Write the comment
-      if: inputs.mode == 'comment'
+      if: inputs.mode == 'comment' || inputs.mode == 'single'
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
