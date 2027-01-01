@@ -90,14 +90,13 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: Hammerhall/hammerhall-verdandi@<SHA> # vX.Y.Z
+      - uses: Hammerhall/hammerhall-verdandi@488e32815893e1731065cb357180da0a4db37d8d # v0.3.0
         with:
           mode: single
           language: ru
 ```
 
-Вместо `<SHA>` поставьте полный SHA [последнего выпуска](https://github.com/Hammerhall/hammerhall-verdandi/releases). В `paths` оставьте
-только то, что у вас есть.
+В `paths` оставьте только то, что у вас есть.
 
 **Бот уже стоит?** Оставьте свой файл и допишите эти строки в его `paths`; второй файл рядом не ставьте. Сколько бы языков ни тронул
 пул-реквест, комментарий один. Ради одного Python Maven не запускается.
