@@ -5,14 +5,19 @@ This file knows nothing about the languages themselves: they are in the ecosyste
 
 A record: name, version, area (where the package ends up; the language says which areas there are), kind and address (where it is
 taken from), sums (checksums), script (does it run code when installed), direct (is it named in the project itself), via (which
-direct dependency brought it), aliases (other names it is installed under). One version in ten folders is one record.
+direct dependency brought it), aliases (other names it is installed under), used (the files that name it, if one list covers the
+whole repository). One version in ten folders is one record.
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
+import posixpath
 import re
+import signal
 import subprocess
+import threading
 import time
 from collections import Counter, defaultdict
 
@@ -23,17 +28,20 @@ MAX_FILE = 60 * 1024 * 1024
 MAX_READ = 200 * 1024 * 1024  # for all files of the pull request together
 MAX_LISTS = 15 * 1024 * 1024  # for all projects: the second job refuses a file over 20 MB
 MAX_PROJECTS = 100
+MAX_WHOLE = 2000  # files in one list, if it covers the whole repository
 COUNT_SECONDS = 30  # for counting lines in all the files
+READ_SECONDS = 120  # for reading all the files; no more than a third of it for one
 MAX_TEXT = 40_000  # characters for the lines of all projects; the rest of the room is for the full lists
 FEW, SOME = 6, 12  # how many packages to name in one line
 ADDRESS = re.compile(r"[A-Za-z0-9._/:@~+*\-]{1,200}")
 ODD = "?"  # stands for special characters: they are never passed on or shown as they are
-SUM = re.compile(r"[a-z0-9]{2,8}-[A-Za-z0-9+/=]{1,140}")
+SUM = re.compile(r"([0-9a-f]{8}:)?[a-z0-9]{2,8}-[A-Za-z0-9+/=]{1,140}")  # before the colon: a mark of the file, if there are many
 STRENGTH = ("md5", "sha1", "sha256", "sha384", "sha512", "git")  # from the weakest checksum to the strongest
-PLACES = ("registry", "git", "url", "file", "folder", "bundle", "unknown")
+PLACES = ("registry", "git", "image", "url", "file", "folder", "bundle", "unknown")
 NOWHERE = ("bundle", "unknown")  # bundle: came inside another package; unknown: the file does not say where from
-FOREIGN = {"node_modules"}  # folders with other people's packages: files inside them are not ours
-UNREAD = {"format", "unreadable", "too-big", "too-many"}
+FOREIGN = {"node_modules", "site-packages"}  # folders with other people's packages: files inside them are not ours
+NOTHING = {"copies": {}, "direct": [], "own": 0, "tree": True, "loose": {}, "nested": []}  # there is no file on this side
+UNREAD = {"format", "unreadable", "too-big", "too-many", "too-long", "not-pinned", "old-python"}
 
 # ---------------------------------------------------------------- first half: reading
 
@@ -48,7 +56,7 @@ def touched(repo, old, new, kinds):
                         *(f":(glob){file}" for file in files)).split("\0") if files else []
         for about, path in zip(rows[::2], rows[1::2], strict=False):
             modes, shas = about.lstrip(":").split()[:2], about.split()[2:4]
-            if not FOREIGN & set(path.split("/")):
+            if KINDS[kind].WHOLE or not FOREIGN & set(path.split("/")):  # an action can be called from there too
                 found.append((kind if reads else None, path,
                               *(None if set(sha) == {"0"} else (mode, sha) for mode, sha in zip(modes, shas, strict=True))))
     return sorted(found, key=lambda row: (row[1].count("/"), row[1], str(row[0])))
@@ -64,6 +72,39 @@ def blob(repo, side, room):
     if int(base.git(repo, "cat-file", "-s", sha)) > min(MAX_FILE, room):
         return "too-big"
     return subprocess.run(["git", "-C", str(repo), "cat-file", "blob", sha], capture_output=True, check=True).stdout
+
+
+class TooLong(Exception):
+    """Reading the file takes longer than the bot can wait."""
+
+
+@contextlib.contextmanager
+def limit(seconds):
+    """A foreign file can be made on purpose so that reading it never ends."""
+    # Signals come only to the main thread, and Windows has no such signal at all.
+    if threading.current_thread() is not threading.main_thread() or not hasattr(signal, "SIGALRM"):
+        yield
+        return
+
+    def stop(*_):
+        raise TooLong
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, max(0.1, seconds))
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
+def neighbour(repo, revision, path, language, room):
+    """The file next door that names direct dependencies: for poetry.lock, pyproject.toml. None if absent or unreadable."""
+    folder, name = posixpath.split(path)
+    if name not in language.BESIDE:
+        return None
+    found = base.git(repo, "ls-tree", revision, "--", f":(literal){posixpath.join(folder, language.BESIDE[name])}").split()
+    data = blob(repo, (found[0], found[2]), room) if len(found) >= 4 else None
+    return data if isinstance(data, bytes) else None
 
 
 def lines(repo, old, new, blobs, seconds):
@@ -98,29 +139,35 @@ def records(tree, language, first):
         version = fit(copy["version"], language.VERSION, "")
         one = found.setdefault((copy["name"], version, copy["kind"], address, tuple(copy["sums"])), {
             "name": copy["name"], "version": version, "area": copy["area"], "kind": copy["kind"], "address": address,
-            "sums": copy["sums"], "script": False, "direct": False, "via": set(), "aliases": set()})
+            "sums": copy["sums"], "script": False, "direct": False, "via": set(), "aliases": set(), "used": set()})
         one["area"] = min(one["area"], copy["area"], key=language.AREAS.index)
         one["script"] |= copy["script"]
         one["direct"] |= place in direct
+        if language.WHOLE:
+            one["used"].add(fit(copy["file"], ADDRESS, ODD))
         if language.NAME.fullmatch(came.get(place, "")):
             one["via"].add(came[place])
         if copy["alias"]:
             one["aliases"].add(fit(copy["alias"], language.NAME, ODD))
     for one in found.values():
         one["via"] = "" if one["direct"] or not one["via"] else min(one["via"], key=lambda name: (name not in first, name))
-        one["aliases"] = sorted(one["aliases"])
+        one["aliases"], one["used"] = sorted(one["aliases"]), sorted(one["used"])
     return list(found.values()), odd
 
 
 def asked(tree, language):
-    """Direct dependencies: (who asks, under what name) → (name, version)."""
-    return {(fit(d["from"], ADDRESS, ODD), d["as"]): (d["name"], fit(d["version"], language.VERSION, ""))
-            for d in tree["direct"] if language.NAME.fullmatch(d["name"]) and language.NAME.fullmatch(d["as"])}
+    """Direct dependencies: (who asks, under what name) → (name, versions). There can be two: one for each Python."""
+    found = {}
+    for d in tree["direct"]:
+        if language.NAME.fullmatch(d["name"]) and language.NAME.fullmatch(d["as"]):
+            pair = (fit(d["from"], ADDRESS, ODD), d["as"])
+            found.setdefault(pair, (d["name"], set()))[1].add(fit(d["version"], language.VERSION, ""))
+    return {pair: (name, sorted(versions)) for pair, (name, versions) in found.items()}
 
 
 def bare(record):
-    """A record without via: who brought a package can change even when the package itself does not."""
-    return json.dumps({**record, "via": ""}, sort_keys=True)
+    """A record without via and used: who asks for a package, and where, can change even when the package itself does not."""
+    return json.dumps({**record, "via": "", "used": []}, sort_keys=True)
 
 
 def by_name(found):
@@ -130,15 +177,23 @@ def by_name(found):
     return names
 
 
-def read_project(kind, path, size, blobs):
-    """One file before and after. Packages the edit did not touch are only counted: there is no need to pass them on."""
+def read_project(kind, path, size, blobs, beside=None):
+    """One file before and after. beside: the contents of its neighbour on the same sides."""
+    return sift(kind, path, size, {side: data if data is None or isinstance(data, str) else
+                                   KINDS[kind].read(data, path, (beside or {}).get(side)) for side, data in blobs.items()})
+
+
+def sift(kind, path, size, found):
+    """What was read before and after: trees, or words saying why there are none. Packages the edit did not touch are only
+    counted: there is no need to pass them on."""
     language, sides, trees = KINDS[kind], {}, {}
-    for side, data in blobs.items():
-        read = data if data is None or isinstance(data, str) else language.read(data)
+    for side, read in found.items():
         status = "absent" if read is None else read if isinstance(read, str) else "ok"
-        trees[side] = read if status == "ok" else {"copies": {}, "direct": [], "own": 0, "packages": {}}
+        trees[side] = read if status == "ok" else NOTHING
         sides[side] = {"status": status, "packages": [], "direct": [], "own": trees[side]["own"]}
-    result = {"ecosystem": kind, "path": base.shown_path(path), "lines": size, "same": 0, "odd": 0,
+    told = trees["before" if sides["after"]["status"] == "absent" else "after"]
+    result = {"ecosystem": kind, "path": base.shown_path(path), "files": 1, "lines": size, "same": 0, "odd": 0,
+              "tree": told["tree"], "loose": [], "loosened": False, "nested": [],
               "known": {"addresses": [], "names": [], "sums": False}, "sides": sides}
     if any(side["status"] in UNREAD for side in sides.values()):
         return result
@@ -146,6 +201,16 @@ def read_project(kind, path, size, blobs):
     moved = {pair for pair in before.keys() | after.keys() if before.get(pair) != after.get(pair)}
     first = {found[pair][0] for pair in moved for found in (before, after) if pair in found}
     (old, old_odd), (new, new_odd) = (records(trees[side], language, first) for side in ("before", "after"))
+    was, now = (trees[side]["loose"] for side in ("before", "after"))
+    loosened = sorted(name for name in now if now[name] != was.get(name) and language.NAME.fullmatch(name))
+    if loosened and not any(r["version"] or r["sums"] for r in (*old, *new)):  # nothing to compare: not one version
+        sides["after"]["status"] = "not-pinned"
+        return result
+    # A list for the whole repository shows only what the pull request touched; a single file, all that the bot does not know.
+    result["loose"] = loosened + ([] if language.WHOLE else sorted(
+        name for name in now if name not in loosened and language.NAME.fullmatch(name)))
+    result["loosened"] = bool(loosened)
+    result["nested"] = [fit(one, ADDRESS, ODD) for one in trees["after"]["nested"] if one not in trees["before"]["nested"]]
     old_names, new_names = by_name(old), by_name(new)
     for name in sorted(old_names.keys() | new_names.keys()):
         was, now = old_names.get(name, []), new_names.get(name, [])
@@ -168,27 +233,88 @@ def read_project(kind, path, size, blobs):
     return result
 
 
+def everywhere(repo, old, new, kind, left, until):
+    """One list for the whole repository: files the pull request did not touch are read too. → (the trees of both sides, {path:
+    {side: why it was not read}})."""
+    language, nothing = KINDS[kind], base.git(repo, "hash-object", "-t", "tree", "/dev/null").strip()
+    read, sides, bad = {}, {}, defaultdict(dict)
+    for side, revision in (("before", old), ("after", new)):
+        sides[side] = [(path, found) for _, path, _, found in touched(repo, nothing, revision, {kind})]
+        if len(sides[side]) > MAX_WHOLE:
+            return {"before": "too-many", "after": "too-many"}, {}
+        for path, found in sides[side]:
+            if found not in read:  # most files are the same before and after
+                read[found] = data = blob(repo, found, left)
+                if isinstance(data, bytes):
+                    left -= len(data)
+                    try:
+                        with limit(min(READ_SECONDS / 3, until - time.monotonic())):
+                            read[found] = language.read(data, path, None)
+                    except TooLong:
+                        read[found] = "too-long"
+            if isinstance(read[found], str):
+                bad[path][side] = read[found]
+    # A file unread on one side is not compared on the other: everything in it would look new or gone.
+    return {side: together([(path, read[found]) for path, found in files if path not in bad], language) if files else None
+            for side, files in sides.items()}, bad
+
+
+def together(trees, language):
+    """The lists of separate files → one. from and file are the file that names the package."""
+    whole, loose = {"copies": {}, "direct": [], "own": len(trees), "tree": False, "nested": []}, defaultdict(set)
+    for path, tree in trees:
+        short = path.removeprefix(posixpath.dirname(language.FILES[0]) + "/")
+        whole["copies"] |= {f"{path}\0{spot}": {**copy, "file": short} for spot, copy in tree["copies"].items()}
+        whole["direct"] += [{**d, "from": short, "spot": f"{path}\0{d['spot']}"} for d in tree["direct"]]
+        for name, how in tree["loose"].items():
+            loose[name].add(how)
+    return {**whole, "loose": {name: " ".join(sorted(how)) for name, how in loose.items()}}
+
+
 def collect(repo, old, new, kinds):
     """Everything the second job will learn about the files with lists in this pull request."""
-    projects, unread, room, left, until = [], [], MAX_LISTS, MAX_READ, time.monotonic() + COUNT_SECONDS
-    for kind, path, was, now in touched(repo, old, new, kinds):
-        if kind is None:
-            unread.append(base.shown_path(path))
-            continue
-        many, blobs = len(projects) >= MAX_PROJECTS, {}
-        for side, found in (("before", was), ("after", now)):
-            blobs[side] = data = "too-many" if many else blob(repo, found, left)
-            left -= len(data) if isinstance(data, bytes) else 0
-        one = read_project(kind, path, lines(repo, was, now, blobs, until - time.monotonic()), blobs)
-        size = len(json.dumps(one))
-        if size > room:
-            one = read_project(kind, path, one["lines"], {"before": "too-big", "after": "too-big"})
+    projects, unread, whole, room, left = [], [], defaultdict(list), MAX_LISTS, MAX_READ
+    count_until, read_until = (time.monotonic() + seconds for seconds in (COUNT_SECONDS, READ_SECONDS))
+
+    def keep(kind, path, size, make, *parts):
+        nonlocal room
+        try:
+            with limit(min(READ_SECONDS / 3, read_until - time.monotonic())):
+                one = make(kind, path, size, *parts)
+        except TooLong:
+            one = sift(kind, path, size, {"before": "too-long", "after": "too-long"})
+        if (taken := len(json.dumps(one))) > room:
+            one = sift(kind, path, size, {"before": "too-big", "after": "too-big"})
         else:
-            room -= size
+            room -= taken
         projects.append(one)
         before, after = (one["sides"][side] for side in ("before", "after"))
         print(say("log-file", path=one["path"], before=before["status"], after=after["status"], same=one["same"],
                   other=len({r["name"] for r in (*before["packages"], *after["packages"])})), flush=True)
+
+    for kind, path, was, now in touched(repo, old, new, kinds):
+        if kind is None:
+            unread.append(base.shown_path(path))
+            continue
+        many, blobs, beside = len(projects) >= MAX_PROJECTS, {}, {}
+        for side, revision, found in (("before", old, was), ("after", new, now)):
+            blobs[side] = data = "too-many" if many else blob(repo, found, left)
+            if isinstance(data, bytes):
+                beside[side] = neighbour(repo, revision, path, KINDS[kind], left)
+                left -= len(data) + len(beside[side] or b"")
+        size = lines(repo, was, now, blobs, count_until - time.monotonic())
+        if KINDS[kind].WHOLE:
+            whole[kind].append((path, size))
+        else:
+            keep(kind, path, size, read_project, blobs, beside)
+    for kind, rows in whole.items():
+        trees, bad = everywhere(repo, old, new, kind, left, read_until)
+        for path, _ in rows:
+            if path in bad:
+                keep(kind, path, [0, 0], sift, {"before": None, "after": None, **bad[path]})
+        size = [sum(size[i] for _, size in rows) for i in (0, 1)]
+        keep(kind, posixpath.dirname(KINDS[kind].FILES[0]), size, sift, trees)
+        projects[-1]["files"] = len(rows) - sum(path in bad for path, _ in rows)
     return {"projects": projects, "unread": unread}
 
 
@@ -201,8 +327,20 @@ def known(value, words, what):
     return value
 
 
+def listed(value, what):
+    if not isinstance(value, list):
+        raise base.BadData(base.say("bad-value", what=what))
+    return value
+
+
 def number(value, what):
     if type(value) is not int or not 0 <= value <= base.MAX_NUMBER:
+        raise base.BadData(base.say("bad-value", what=what))
+    return value
+
+
+def flag(value, what):
+    if type(value) is not bool:
         raise base.BadData(base.say("bad-value", what=what))
     return value
 
@@ -213,14 +351,14 @@ def maybe(value, pattern, what, empty=("", ODD)):
 
 
 def load_record(raw, language):
-    if type(raw["script"]) is not bool or type(raw["direct"]) is not bool:
-        raise base.BadData(base.say("bad-value", what="script, direct"))
     return {"name": base.need(raw["name"], language.NAME, "name"),
             "version": maybe(raw["version"], language.VERSION, "version", ("",)),
             "area": known(raw["area"], language.AREAS, "area"), "kind": known(raw["kind"], PLACES, "kind"),
             "address": maybe(raw["address"], ADDRESS, "address"), "sums": [base.need(s, SUM, "sums") for s in raw["sums"]],
-            "script": raw["script"], "direct": raw["direct"], "via": maybe(raw["via"], language.NAME, "via"),
-            "aliases": [maybe(a, language.NAME, "aliases") for a in raw["aliases"]]}
+            "script": flag(raw["script"], "script"), "direct": flag(raw["direct"], "direct"),
+            "via": maybe(raw["via"], language.NAME, "via"),
+            "aliases": [maybe(a, language.NAME, "aliases") for a in raw["aliases"]],
+            "used": [maybe(u, ADDRESS, "used") for u in raw["used"]]}
 
 
 def load_project(raw):
@@ -228,17 +366,19 @@ def load_project(raw):
     for side in ("before", "after"):
         source = raw["sides"][side]
         direct = {(maybe(place, ADDRESS, "from"), base.need(alias, language.NAME, "as")):
-                  (base.need(name, language.NAME, "name"), maybe(version, language.VERSION, "version", ("",)))
-                  for place, alias, name, version in source["direct"]}
+                  (base.need(name, language.NAME, "name"),
+                   tuple(maybe(version, language.VERSION, "version", ("",)) for version in listed(versions, "version")))
+                  for place, alias, name, versions in source["direct"]}
         sides[side] = {"status": known(source["status"], {"ok", "absent", *UNREAD}, "status"), "direct": direct,
                        "packages": [load_record(r, language) for r in source["packages"]], "own": number(source["own"], "own")}
     plus, minus = raw["lines"]
-    if type(raw["known"]["sums"]) is not bool:
-        raise base.BadData(base.say("bad-value", what="sums"))
-    return {"ecosystem": raw["ecosystem"], "path": base.shown_path(raw["path"]),
+    return {"ecosystem": raw["ecosystem"], "path": base.shown_path(raw["path"]), "files": number(raw["files"], "files"),
+            "tree": flag(raw["tree"], "tree"), "loosened": flag(raw["loosened"], "loosened"),
+            "loose": [base.need(n, language.NAME, "loose") for n in listed(raw["loose"], "loose")],
+            "nested": [maybe(n, ADDRESS, "nested") for n in listed(raw["nested"], "nested")],
             "lines": (number(plus, "lines"), number(minus, "lines")), "sides": sides,
             "same": number(raw["same"], "same"), "odd": number(raw["odd"], "odd"),
-            "known": {"sums": raw["known"]["sums"],
+            "known": {"sums": flag(raw["known"]["sums"], "sums"),
                       "addresses": {maybe(a, ADDRESS, "address") for a in raw["known"]["addresses"]},
                       "names": {base.need(n, language.NAME, "name") for n in raw["known"]["names"]}}}
 
@@ -250,6 +390,11 @@ def load(raw):
 # ---------------------------------------------------------------- before → after
 
 
+def in_order(versions, language):
+    """From the oldest to the newest. 1 and 1.0 are equal: their spelling decides, or they would trade places from run to run."""
+    return sorted(versions, key=lambda version: (language.order(version), version))
+
+
 def heir(old, came, stays, language):
     """Which version took the place of the one that left; None: nothing did, there is just one version fewer.
 
@@ -257,6 +402,7 @@ def heir(old, came, stays, language):
     """
     def key(version):
         return language.order(version)
+    came = in_order(came, language)  # of two equal ones, always the same is taken
     near = [v for v in came if not language.breaking(old, v)]
     if newer := [v for v in near if key(v) > key(old)]:
         return min(newer, key=key)
@@ -272,13 +418,13 @@ def heir(old, came, stays, language):
 def step(old, new, language):
     if not old or not new:
         return "up"
-    if language.order(new) < language.order(old):
+    if language.lower(old, new):
         return "down"
     return "major" if language.breaking(old, new) else "up"
 
 
 def sums_of(found):
-    """kind of checksum → the checksums: sha1 cannot be compared with sha512."""
+    """kind of checksum → the checksums: sha1 cannot be compared with sha512, nor one file of a version with another."""
     kinds = defaultdict(set)
     for record in found:
         for one in record["sums"]:
@@ -287,17 +433,36 @@ def sums_of(found):
 
 
 def agree(old, new):
-    """Same contents (True), different (False), nothing to compare (None). A commit outweighs a sum: Git archives are repacked."""
-    common = old.keys() & new.keys()
-    if "git" in common:
-        common = {"git"}
+    """Same contents (True), different (False), nothing to compare (None). A commit outweighs a sum: Git archives are repacked.
+    If a version has many files, it is enough that the old ones are the same; not one in common means different contents."""
+    if ("git" in old) != ("git" in new):
+        return None  # a commit and an archive cannot be compared, and nobody checks the sum of a Git package
+    if "git" in new:
+        return new["git"] <= old["git"]
+    common, (was, had), (now, has) = old.keys() & new.keys(), files_of(old), files_of(new)
+    if had and has and (has <= had or not was & now):  # a file may have been renamed: same sum, same file
+        return bool(had & has)
     return all(new[kind] <= old[kind] for kind in common) if common else None
+
+
+def files_of(sums):
+    """If a version has many files: (the marks of the files, the checksums without the marks)."""
+    marks = {kind.partition(":")[0] for kind in sums if ":" in kind}
+    return marks, {one.partition(":")[2] for kind, found in sums.items() if ":" in kind for one in found}
+
+
+def grown(old, new):
+    """The same version got new files. The Python registry allows it: a wheel for a new system may come a year later."""
+    (was, had), (now, has) = files_of(old), files_of(new)
+    return bool(was) and bool(now - was) and not has <= had
 
 
 def strength(found):
     """The weakest protection among the copies: the index of its best checksum in STRENGTH, −1 if some copy has no checksum."""
-    return min((max((STRENGTH.index(kind) if kind in STRENGTH else 0 for kind in sums_of([r])), default=-1) for r in found),
-               default=len(STRENGTH))
+    def best(record):
+        kinds = {kind.rpartition(":")[2] for kind in sums_of([record])}
+        return max((STRENGTH.index(kind) if kind in STRENGTH else 0 for kind in kinds), default=-1)
+    return min(map(best, found), default=len(STRENGTH))
 
 
 def compare(project):
@@ -307,41 +472,73 @@ def compare(project):
     asked_old, asked_new = (project["sides"][side]["direct"] for side in ("before", "after"))
     is_new = project["sides"]["before"]["status"] == "absent"
     straight, places = defaultdict(set), defaultdict(set)
-    for (place, alias), (name, version) in asked_new.items():
+    for (place, alias), (name, versions) in asked_new.items():
         was = asked_old.get((place, alias))
-        if was and was[0] == name and was[1] != version:
-            straight[name].add((was[1], version))
+        if was and was[0] == name and was[1] != versions:
             places[name].add(place)
+            if len(was[1]) == len(versions) == 1:
+                straight[name].add((was[1][0], versions[0]))
     diff = {"before": project["same"] + len(before), "after": project["same"] + len(after), "places": places,
             **{what: [] for what in ("changed", "added", "removed", "more", "fewer", "raised", "contents", "commits",
                                      "renamed", "moved", "switched", "hosts", "outside", "started", "scripts", "weaker", "lost",
-                                     "unsigned")}}
+                                     "unsigned", "drift", "grown", "claims", "split")},
+            "owners": owners(asked_old, asked_new, language), "loosened": project["loosened"], "nested": project["nested"]}
     for name in sorted(before.keys() | after.keys()):
         old, new = before.get(name, []), after.get(name, [])
         had, has = {r["version"] for r in old}, {r["version"] for r in new}
         found = new or old
-        about = {"name": name, "old": sorted(had, key=language.order), "new": sorted(has, key=language.order),
+        about = {"name": name, "old": in_order(had, language), "new": in_order(has, language),
                  "area": best_area(found, language),
                  "direct": any(r["direct"] for r in found), "via": next((r["via"] for r in found if r["via"]), ""), "pairs": []}
         if not old or not new:
             diff["added" if new else "removed"].append(about)
         else:
-            pairs = set(straight.get(name, ()))
+            same_commit = one_commit(old, new, language)
+            pairs = set(straight.get(name, ())) - same_commit
             for version in had - has - {left for left, _ in pairs}:
-                if follower := heir(version, has - had, had & has, language):
+                follower = heir(version, has - had, had & has, language)
+                if follower is not None and (version, follower) not in same_commit:
                     pairs.add((version, follower))
             if pairs:
                 steps = {step(*pair, language) for pair in pairs}
-                about["pairs"] = sorted(pairs, key=lambda pair: (language.order(pair[0]), language.order(pair[1])))
+                about["pairs"] = sorted(pairs, key=lambda pair: (*map(language.order, pair), pair))
                 about["step"] = next(kind for kind in ("down", "major", "up") if kind in steps)
-                about["direct"] = name in straight
+                about["direct"] = name in places or not project["tree"]
                 diff["changed"].append(about)
-            elif had != has:
+            elif had != has and not same_commit:
                 diff["more" if has - had else "fewer"].append(about)
             if language.AREAS.index(about["area"]) < language.AREAS.index(best_area(old, language)):
                 diff["raised"].append(about)
+            diff["claims"] += [(name, *in_order(pair, language)) for pair in sorted(same_commit)
+                               if all(map(language.exact, pair))]
+        if language.WHOLE and len(has) > 1 and has != had:
+            diff["split"].append((name, {version: sorted({u for r in new if r["version"] == version for u in r["used"]})
+                                         for version in about["new"][::-1]}))
         warn(diff, project, about, old, new, is_new)
     return diff
+
+
+def one_commit(old, new, language):
+    """{(before, after)}: another number, the same commit. Not a new version but a new word about the old one."""
+    commits = defaultdict(set)
+    for record in old:
+        for one in sums_of([record])["git"]:
+            commits[one].add(record["version"])
+    had, has = ({r["version"] for r in found} for found in (old, new))
+    return {(was, r["version"]) for r in new for one in sums_of([r])["git"] for was in commits.get(one, ())
+            if r["version"] != was and not (r["version"] in had and was in has)}
+
+
+def owners(asked_old, asked_new, language):
+    """[(before, after)]: in the same file, under the same name, the action of another owner."""
+    gone, came = (sorted({(place, name) for (place, _), (name, _) in left.items()}
+                         - {(place, name) for (place, _), (name, _) in right.items()})
+                  for left, right in ((asked_old, asked_new), (asked_new, asked_old)))
+    twins = defaultdict(set)
+    for place, name in gone:
+        twins[(place, language.twin(name))].add(name)
+    return sorted({(was, name) for place, name in came if (twin := language.twin(name))
+                   for was in twins.get((place, twin), ()) if was.lower() != name.lower()})
 
 
 def best_area(found, language):
@@ -361,15 +558,21 @@ def warn(diff, project, about, old, new, is_new):
         sums, sums_now = sums_of(was), sums_of(now)
         checked = [r for r in now if r["kind"] not in ("folder", "bundle")]
         if agree(sums, sums_now) is False:
-            commits = [sorted(one[4:12] for one in found) for found in (sums["git"], sums_now["git"] - sums["git"])]
-            diff["commits" if all(commits) else "contents"].append((name, version, *commits))
+            ours, theirs = (found.get("git", set()) for found in (sums, sums_now))
+            commits = [sorted(one[4:12] for one in found) for found in (ours, theirs - ours)]
+            what = "contents" if not all(commits) else "commits" if language.exact(version) else "drift"
+            diff[what].append((name, version, *commits))
         elif strength(checked) < strength(was):
             diff["lost" if strength(checked) < 0 else "weaker"].append((name, version))
+        elif grown(sums, sums_now):
+            diff["grown"].append((name, version))
         known_places = set(sources(was))
         for record in now:
             place = (record["kind"], record["address"])
-            if known_places and place not in known_places and record["kind"] not in NOWHERE:
-                diff["moved"].append((name, version, min(known_places), place, agree(sums_of(was), sums_of([record]))))
+            if version and known_places and place not in known_places and record["kind"] not in NOWHERE:
+                theirs = sums_of([record])
+                same = "sum-new" if grown(sums, theirs) and agree(sums, theirs) else agree(sums, theirs)
+                diff["moved"].append((name, version, min(known_places), place, same))
                 seen.add((version, place))
     was_places = {(r["kind"], r["address"]) for r in old}
     was_alias = {alias for r in old for alias in r["aliases"]}
@@ -383,9 +586,13 @@ def warn(diff, project, about, old, new, is_new):
                 diff["hosts"].append((name, record["version"], place))
             elif usual and place not in was_places and (left := sources(old)):
                 diff["switched"].append((name, record["version"], left[0], place))  # private packages get hijacked this way
-        fetched = record["kind"] in (language.USUAL, "url", "unknown")
-        if fetched and project["known"]["sums"] and not record["sums"] and record["version"] not in had:
-            diff["unsigned"].append((name, record["version"]))
+        fetched = record["kind"] in (language.USUAL, "url", "unknown") and record["version"]
+        if fetched and not record["sums"] and record["version"] not in had:
+            was_pinned = old and all(r["sums"] for r in old)  # for an action the SHA is the pin: losing it is news
+            if was_pinned and (language.USUAL == "git" or not project["known"]["sums"]):
+                diff["lost"].append((name, record["version"]))
+            elif project["known"]["sums"]:
+                diff["unsigned"].append((name, record["version"]))
         for alias in record["aliases"]:
             if alias in project["known"]["names"] and alias not in was_alias:
                 diff["renamed"].append((alias, name, record["version"]))
@@ -415,6 +622,11 @@ def numbers(versions, limit=FEW):
     return few([base.shown(version) for version in versions], limit)
 
 
+def cell(versions, language):
+    """Versions in the table: one without a name is put in words, or it would look like "there was no such package"."""
+    return few([base.shown(version) if version else say("no-version", language) for version in versions], 5) or "—"
+
+
 def place_words(place, language):
     kind, address = place
     return quoted(address) if kind == language.USUAL else f"{say(kind, language)} {quoted(address)}"
@@ -435,23 +647,28 @@ def grouped(rows, language, places=None):
         family = language.family(about["name"])
         groups[(family or about["name"], jump(about))].append(about["name"])
     texts = []
-    for (family, versions), names in sorted(groups.items(), key=lambda pair: (-len(pair[1]), pair[0])):
-        title = quoted(names[0]) if len(names) == 1 else f"`{family}*` ({base.count('packages', len(names), words(language))})"
+    for (_, versions), names in sorted(groups.items(), key=lambda pair: (-len(pair[1]), pair[0])):
+        title = quoted(names[0]) if len(names) == 1 else pack(names, language).rstrip()
         where = sorted({place for name in names for place in (places or {}).get(name, ())})
         named = where and where != ["."]  # only the root asks: nothing unusual
-        texts.append(f"{title} {versions}" + (say("at", places=few([quoted(p) for p in where], 3)) if named else ""))
+        texts.append(f"{title} {versions}" + (say("at", places=in_places(where)) if named else ""))
     return texts
 
 
 def area_note(rows, language):
     """The note " (dev only)", if none of them gets into the main area of the language."""
     area = best_area(rows, language)
-    return "" if area == language.AREAS[0] else f" ({say(area, language)})"
+    return "" if area == language.AREAS[0] or not in_area(area, language) else f" ({say(area, language)})"
 
 
 def in_area(area, language):
-    """The area in words, needed only if the language has more than one."""
+    """The area in words, needed only if the language has more than one. any has no words: the file does not say."""
     return say(area, language) if len(language.AREAS) > 1 else ""
+
+
+def in_places(places, limit=3):
+    """`ci.yml`, `release.yml` and 4 more"""
+    return few([quoted(place) for place in places], limit)
 
 
 def fallen(down, language, places):
@@ -478,14 +695,16 @@ def arrivals(rows, word, versions, language):
     return base.limited(out)
 
 
-def alarms(diff, language):
+def alarms(project, diff, language):
     """The lines worth stopping for, the most important first."""
     tell, rows = functools.partial(say, language=language), []
     if found := diff["contents"]:
         rows.append(tell("contents", what=few([titled(name, version) for name, version, *_ in found], SOME)))
-    found = [tell("commits", what=titled(name, version), old=quoted(old[0]), new=quoted(new[0]))
-             for name, version, old, new in diff["commits"]]
-    rows += found[:SOME] + ([tell("more-rows", count=len(found) - SOME)] if len(found) > SOME else [])
+    for what in ("commits", "owners"):
+        found = [tell(what, what=titled(name, version), old=quoted(old[0]), new=quoted(new[0]))
+                 for name, version, old, new in diff[what]] if what == "commits" else [
+                     tell(what, what=f"{quoted(was)} → {quoted(name)}") for was, name in diff[what]]
+        rows += found[:SOME] + ([tell("more-rows", count=len(found) - SOME)] if len(found) > SOME else [])
     if found := diff["renamed"]:
         rows.append(tell("renamed", what=few([tell("as", alias=quoted(a), name=titled(n, v)) for a, n, v in found], SOME)))
     for what in ("moved", "switched", "hosts", "outside"):
@@ -496,18 +715,36 @@ def alarms(diff, language):
         for rest, names in found[:SOME]:
             word, places = what, [place_words(place, language) for place in rest[:2]]
             if what == "moved":  # the third item says whether the checksums match
-                word = "moved-same" if rest[2] else "moved"
+                word = "moved-same" if rest[2] is True else "moved"
             rows.append(tell(word, what=few(names), old=places[0], place=places[-1],
-                            sum=tell("sum-other" if rest[-1] is False else "sum-none")))
+                            sum=tell({False: "sum-other", "sum-new": "sum-new"}.get(rest[-1], "sum-none"))))
         if len(found) > SOME:
             rows.append(tell("more-rows", count=len(found) - SOME))
     for what in ("started", "scripts"):
         if found := diff[what]:
             rows.append(tell(what, what=few([titled(n, v) + base.through(via) for n, v, via in found], SOME)))
-    for what in ("weaker", "lost", "unsigned"):
+    if found := diff["nested"]:
+        rows.append(tell("nested", what=in_places(found, FEW)))
+    if found := project["loose"]:
+        rows.append(tell("loose", count=len(found), what=few([quoted(name) for name in found])))
+    for what in ("weaker", "lost", "unsigned", "claims", "grown"):
         if found := diff[what]:
-            rows.append(tell(what, count=len(found), what=few([titled(name, version) for name, version in found])))
+            rows.append(tell(what, count=len(found), what=few([titled(*one) for one in found])))
+    if found := diff["split"]:
+        rows += base.limited([tell("split", what=f"{quoted(name)} — " + "; ".join(
+            base.say("at", version=base.shown(version or tell("no-version")), modules=in_places(where))
+            for version, where in list(versions.items())[:FEW])) for name, versions in found])
+    groups = defaultdict(list)
+    for name, version, old, new in diff["drift"]:
+        groups[(language.family(name) or name, version, quoted(old[0]), quoted(new[0]))].append(name)
+    rows += base.limited([tell("drift", what=titled(names[0], version) if len(names) == 1 else pack(names, language) + version,
+                               old=old, new=new) for (_, version, old, new), names in groups.items()])
     return rows
+
+
+def pack(names, language):
+    """`@scope/*` (3 packages)"""
+    return f"`{language.family(names[0])}*` ({base.count('packages', len(names), words(language))}) "
 
 
 def different(diff):
@@ -526,19 +763,24 @@ def headline(project, diff, size, language):
     elif after == "absent":
         first = tell("gone", count=diff["before"])
     elif not different(diff):
-        exactly = not any(side["packages"] for side in project["sides"].values())  # what changed is not worth an alarm
-        return [tell("same" if exactly else "same-versions", count=diff["after"], size=f" ({size})" if size else "")]
+        # "Checksums match" needs checksums, and nothing changed at all, not even what is not worth an alarm.
+        exactly = project["known"]["sums"] and not any(side["packages"] for side in project["sides"].values())
+        return [tell("same" if exactly else "same-versions", count=max(0, diff["after"] - len(project["loose"])),
+                     size=f" ({size})" if size else "")]
     else:
         first = base.say("changed", changed=len(changed), before=diff["before"], added=len(diff["added"]),
                          removed=len(diff["removed"]), down=sum(a["step"] == "down" for a in changed))
         if changed:
             direct, parts = sum(a["direct"] for a in changed), []
-            if language.TREE:
+            if project["tree"]:
                 parts.append(tell("direct-along", direct=direct, along=len(changed) - direct))
-            if len(language.AREAS) > 1:
-                parts.append(", ".join(f"{tell(area)} — {sum(a['area'] == area for a in changed)}" for area in language.AREAS))
+            if any(in_area(a["area"], language) for a in changed):
+                parts.append(", ".join(f"{text} — {sum(a['area'] == area for a in changed)}" for area in language.AREAS
+                                       if (text := in_area(area, language))))
             if parts:
                 second.append(base.say("changed-where", parts="; ".join(parts)))
+    if tell("trust") and any(r["sums"] and r["version"] for r in project["sides"]["after"]["packages"]):
+        second.append(tell("trust"))
     return [first, *(["", " ".join(second)] if second else [])]
 
 
@@ -550,7 +792,7 @@ def section(project, room, size=""):
     out, changed = headline(project, diff, size, language), diff["changed"]
     places = diff["places"] if project["sides"]["after"]["own"] > 1 else {}
     rows = [tell("odd-names", count=project["odd"])] if project["odd"] else []
-    rows += alarms(diff, language)
+    rows += alarms(project, diff, language)
     down = [a for a in changed if a["step"] == "down"]
     rows += base.limited([base.say("down", what=text) for text in fallen(down, language, places)])
     for area in language.AREAS:
@@ -570,7 +812,8 @@ def section(project, room, size=""):
     for area in language.AREAS:
         if rest := grouped([a for a in changed if a["direct"] and a["step"] == "up" and a["area"] == area], language, places):
             text = in_area(area, language)
-            out += ["", tell("rest", area=f", {text}" if text else "", what=few(rest, base.REST, " · "))]
+            out += ["", tell("rest" if project["tree"] else "rest-flat", area=f", {text}" if text else "",
+                             what=few(rest, base.REST, " · "))]
     if diff["more"] or diff["fewer"]:
         out += ["", tell("copies", more=len(diff["more"]), fewer=len(diff["fewer"]))]
     used = 0
@@ -582,8 +825,8 @@ def section(project, room, size=""):
     table = []
     for about in (about for what in ("changed", "added", "removed", "more", "fewer") for about in diff[what]):
         if about["direct"] or not absent:
-            where = [in_area(about["area"], language), tell("direct") if language.TREE and about["direct"] else ""]
-            table.append(f"| {quoted(about['name'])} | {numbers(about['old'], 5) or '—'} | {numbers(about['new'], 5) or '—'} | "
+            where = [in_area(about["area"], language), tell("direct") if project["tree"] and about["direct"] else ""]
+            table.append(f"| {quoted(about['name'])} | {cell(about['old'], language)} | {cell(about['new'], language)} | "
                          f"{', '.join(filter(None, where)) or '—'} |")
     return different(diff) or bool(absent) or bool(project["odd"]), out, table
 
@@ -600,6 +843,7 @@ def views(lists):
     for project in read:
         language = KINDS[project["ecosystem"]]
         title = quoted(project["path"]) + (f" — {language.TITLE}" if paths[project["path"]] > 1 else "")  # same path twice
+        title = language.TITLE if language.WHOLE else title
         found.append(base.View(title, lambda size="", p=project: section(p, room, size),
                                lambda p=project: p["same"] + len({r["name"] for r in p["sides"]["after"]["packages"]}),
                                say("columns", language)))
@@ -610,9 +854,10 @@ def size(lists):
     """npm — 2 files, +412 −230"""
     texts = []
     for kind, language in KINDS.items():
-        if own := [p["lines"] for p in lists["projects"] if p["ecosystem"] == kind]:
-            files = f"{language.TITLE} — {base.count('files', len(own), WORDS)}"
-            texts.append(base.say("size", files=files, plus=sum(plus for plus, _ in own), minus=sum(minus for _, minus in own)))
+        if own := [p for p in lists["projects"] if p["ecosystem"] == kind]:
+            files = f"{language.TITLE} — {base.count('files', sum(p['files'] for p in own), WORDS)}"
+            plus, minus = (sum(p["lines"][i] for p in own) for i in (0, 1))
+            texts.append(base.say("size", files=files, plus=plus, minus=minus))
     return "; ".join(texts)
 
 
@@ -636,11 +881,15 @@ WORDS = {
     "dev": ("dev only", "только разработка"),
     "direct": ("direct", "прямая"),
     "with-it": (", and {count} with it: ", ", и следом {count}: "),
+    "any": ("", ""),
+    "trust": ("", ""),
     "no-version": ("no version", "без версии"),
     "odd": ("(special characters)", "(особые знаки)"),
     "at": (" (in {places})", " (в {places})"),
     "as": ("{alias} is now {name}", "{alias} — теперь {name}"),
+    "registry": ("registry", "реестр"),
     "git": ("Git", "Git"),
+    "image": ("Docker image", "образ Docker"),
     "url": ("archive", "архив"),
     "file": ("file", "файл"),
     "folder": ("folder", "папка"),
@@ -657,11 +906,16 @@ WORDS = {
                  "- 🚨 Версия та же, **содержимое другое** (сменилась контрольная сумма): {what}"),
     "commits": ("- 🚨 Same version, **different commit**: {what} {old} → {new}",
                 "- 🚨 Версия та же, **коммит другой**: {what} {old} → {new}"),
+    "drift": ("- 🔄 New commit, the version is not named: {what} {old} → {new}",
+              "- 🔄 Новый коммит, версия не названа: {what} {old} → {new}"),
+    "owners": ("- 🚨 Same name, **another owner**: {what}", "- 🚨 Имя то же, **владелец другой**: {what}"),
+    "claims": ("- ❔ One commit under different version numbers: {what}", "- ❔ Один коммит под разными номерами версий: {what}"),
     "moved": ("- 🚨 Same version, **different source**: {old} → {place}, {sum}: {what}",
               "- 🚨 Версия та же, **источник другой**: {old} → {place}, {sum}: {what}"),
     "moved-same": ("- 🔗 Different source, same contents (checksums match): {old} → {place}: {what}",
                    "- 🔗 Источник другой, содержимое то же (суммы совпали): {old} → {place}: {what}"),
     "sum-other": ("the checksum is different too", "сумма тоже другая"),
+    "sum-new": ("some of its files were not there before", "есть файлы, которых раньше не было"),
     "sum-none": ("no checksum to compare", "сверить суммы нельзя"),
     "outside": ("- 🔗 **Not from a registry**, {place}: {what}", "- 🔗 **Не из реестра**, {place}: {what}"),
     "hosts": ("- 🔗 **A registry this file did not use before**, {place}: {what}",
@@ -680,12 +934,20 @@ WORDS = {
                "- ❔ Контрольная сумма стала слабее, содержимое не сверить ({count}): {what}"),
     "unsigned": ("- ❔ New version without a checksum, though others here have one ({count}): {what}",
                  "- ❔ Новая версия без контрольной суммы, хотя у остальных она есть ({count}): {what}"),
+    "grown": ("- ❔ Same version, but files were added to it, the old ones are the same ({count}): {what}",
+              "- ❔ Версия та же, но у неё появились новые файлы, прежние не изменились ({count}): {what}"),
+    "loose": ("- ❔ **Not checked:** no exact version here, so what gets installed is unknown ({count}): {what}",
+              "- ❔ **Не проверено:** точной версии здесь нет, и что поставится, неизвестно ({count}): {what}"),
+    "nested": ("- 🔗 Takes packages from another list, which is not compared here: {what}",
+               "- 🔗 Берёт пакеты ещё из одного списка, здесь он не сравнивается: {what}"),
+    "split": ("- 🔀 **Different versions** in different files: {what}", "- 🔀 В разных файлах **разные версии**: {what}"),
     "more-rows": ("- …and {count} more lines like this", "- …и ещё {count} таких строк"),
     "raised": ("- ⬆️ Now {area}, was not before: {what}", "- ⬆️ Теперь {area}, раньше — нет: {what}"),
     "jump": ("- ⚠️ Big jump, compatibility not promised{area}: {what}",
              "- ⚠️ Большой скачок, совместимость не обещана{area}: {what}"),
     "jump-along": ("- ⚠️ Big jump, brought along{area}: {what}", "- ⚠️ Большой скачок, приехало следом{area}: {what}"),
     "rest": ("**Direct{area}:** {what}", "**Прямые{area}:** {what}"),
+    "rest-flat": ("**The rest{area}:** {what}", "**Остальные{area}:** {what}"),
     "copies": ("Several versions side by side are normal here: one more — {more} packages, one fewer — {fewer}.",
                "Несколько версий рядом здесь — норма: стало больше — пакетов {more}, меньше — {fewer}."),
     "lost-lines": ("Lines that did not fit: {count}.", "Не поместилось строк: {count}."),
@@ -695,6 +957,11 @@ WORDS = {
     "format": ("another file format, the bot reads {reads}", "другой формат файла, бот читает {reads}"),
     "unreadable": ("the file cannot be read", "файл не читается"),
     "too-big": ("the file is too big", "файл слишком большой"),
+    "too-long": ("reading it takes too long", "разбор занял слишком много времени"),
+    "old-python": ("to read it the bot needs Python 3.11 or newer on the runner",
+                   "чтобы его прочесть, боту нужен Python 3.11 или новее"),
+    "not-pinned": ("exact versions are not named, so what gets installed is unknown",
+                   "точные версии не названы, и что поставится, неизвестно"),
     "too-many": ("too many such files in one pull request", "слишком много таких файлов в одном PR"),
     "not-yet": ("{path} — the bot does not read this format yet", "{path} — этот формат бот пока не читает"),
     "log-file": ("{path}: before — {before}, after — {after}; packages untouched: {same}, touched: {other}",

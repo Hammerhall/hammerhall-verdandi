@@ -7,10 +7,10 @@ inputs:
   mode:
     description: >-
       collect — list the libraries (first job), comment — write the comment (second job); single — both in one job,
-      for lists that are read without running anything (npm), so Maven never runs in it
+      for lists that are read without running anything (npm, Python, GitHub Actions), so Maven never runs in it
     required: true
   ecosystems:
-    description: auto — whatever the pull request touched; or a list, maven, npm, one per line
+    description: auto — whatever the pull request touched; or a list, maven, npm, pip, uv, github-actions, one per line
     default: auto
   base:
     description: What to compare with. For a pull request it is the first parent of the merge, so checkout needs fetch-depth 2

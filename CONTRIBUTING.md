@@ -18,8 +18,8 @@ the SHA of the bot from your workflow file. A vulnerability goes [in private](SE
 3. **You answer for every line.** Use an AI assistant if you like, but read, understand and run the result yourself. Large
    changes that nobody has read or run are not something we can take.
 4. **Tests are green:** `python3 -m unittest discover -s tests`, and `ruff check .` is clean. They need neither the network nor a build tool.
-5. **Everything the bot says is in two languages**, in the `WORDS` tables of `verdandi.py` and `comparison.py`. If you do not
-   speak Russian, leave the Russian line to us and say so.
+5. **Everything the bot says is in two languages**, in the `WORDS` tables of `verdandi.py`, `comparison.py` and the
+   files in `ecosystems`. If you do not speak Russian, leave the Russian line to us and say so.
 6. **Everything else is in English**: names, comments, tests, pull requests and commit messages. Issues may be in Russian.
 
 Only the Python standard library: the bot must stay something you can read before adding it.
@@ -47,7 +47,7 @@ Be kind and speak about the code, not the person. We remove rude comments and cl
 3. **Вы отвечаете за каждую строку.** Помощью нейросети пользоваться можно, но прочитайте, поймите и запустите всё сами. Большие
    правки, которые никто не прочёл и не запустил, не берём.
 4. **Тесты зелёные:** `python3 -m unittest discover -s tests`, и `ruff check .` чист. Ни сеть, ни сборщик им не нужны.
-5. **Всё, что бот говорит, — на двух языках**, в таблицах `WORDS` файлов `verdandi.py` и `comparison.py`.
+5. **Всё, что бот говорит, — на двух языках**, в таблицах `WORDS` файлов `verdandi.py`, `comparison.py` и файлов в `ecosystems`.
 6. **Остальное — по-английски**: имена, комментарии, тесты, пул-реквесты и сообщения коммитов. В задачах можно писать по-русски.
 
 Только стандартная библиотека Python: бота должно быть можно прочитать до подключения.

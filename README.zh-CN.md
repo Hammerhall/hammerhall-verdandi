@@ -60,8 +60,8 @@
 | 🔀 **版本不一致** | 同一个库，在不同模块里用了两个版本 |
 | 🧩 **同系列版本不齐** | Jackson 一半是 2.21，一半是 2.18，这样的组合连它的作者都没测试过 |
 | ⚠️ **大版本跳跃** | 版本号的第一位变了：5.2.1 → 6.0.0 |
-| 🚨 **版本没变，内容变了** | 版本号还是原来的，校验和或来源却不同了（npm） |
-| ⚙️ **安装时执行代码** | 某个包现在会在安装时运行脚本（npm） |
+| 🚨 **版本没变，内容变了** | 版本号还是原来的，校验和、commit 或来源却不同了（npm、Python、GitHub Actions） |
+| ⚙️ **安装时执行代码** | 某个包现在会在安装时运行自己的代码（npm、Python） |
 | ➕ **新增与移除** | 多了什么，又顺带带进来什么，少了什么 |
 | 📦 **用在哪里** | 会进入你的产品，还是只用于测试和开发 |
 
@@ -121,7 +121,9 @@ jobs:
 |---|---|
 | **Maven** | 已支持 |
 | **npm**：TypeScript 和 JavaScript | 已支持，[详见单独的页面](docs/npm.md) |
-| **Python**、GitHub Actions、脚本 | 计划中 |
+| **Python**：uv、Poetry、Pipenv、pip | 已支持，[详见单独的页面](docs/python.md) |
+| **GitHub Actions**：工作流中的 `uses:` | 已支持，[详见单独的页面](docs/github-actions.md) |
+| 脚本 | 计划中 |
 
 另外，Verdandi 正在学着自己创建更新依赖的 PR，把应该一起升级的库放在同一组。
 
@@ -132,7 +134,7 @@ jobs:
 - **无需安装**：只用 Python 和它的标准库。接入之前，你可以把代码全部读完：Maven 只有一个文件 `verdandi.py`，其他语言再加上 `comparison.py` 和 `ecosystems` 目录。
 - **版本固定**：工作流用完整的 commit SHA 调用机器人，机器人自己用到的两个 action 也是这样固定的。
 
-它还很年轻，但我们自己已经在依靠它，它的结果也经过核对：在真实项目上，它的列表与 `mvn dependency:tree` 逐行一致；对于 npm，包名和版本与 `npm query` 一致。每个版本有哪些变化，见[更新日志](CHANGELOG.md)。
+它还很年轻，但我们自己已经在依靠它，它的结果也经过核对：在真实项目上，它的列表与 `mvn dependency:tree` 逐行一致；对于 npm，包名和版本与 `npm query` 一致；对于 uv，则与 `uv export` 一致。每个版本有哪些变化，见[更新日志](CHANGELOG.md)。
 
 ## 文档
 
@@ -142,6 +144,8 @@ jobs:
 |---|---|
 | [设置](docs/settings.md) | 所有设置项、一个仓库中有多个构建、升级到新版本、自己运行 |
 | [npm](docs/npm.md) | 它在 `package-lock.json` 里查看什么，以及如何只用一个 job 接入 |
+| [Python](docs/python.md) | 同样的内容，针对 `uv.lock`、`poetry.lock`、`Pipfile.lock`、`pylock.toml` 和 `requirements.txt` |
+| [GitHub Actions](docs/github-actions.md) | `uses:` 中的标签、SHA 和所有者，以及不询问 GitHub 就无从得知的事 |
 | [为什么是两个 job](docs/two-jobs.md) | 每个 job 能做什么，以及机器人不信任什么 |
 | [同系列版本不齐](docs/families.md) | 它认识的二十个系列，以及哪些情况算正常 |
 | [局限](docs/limits.md) | 机器人看不到什么，以及运行一次的开销 |

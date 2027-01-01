@@ -24,9 +24,9 @@ in the Hammerhall Ledger.
 
 ## When one job is enough
 
-For npm the bot only reads `package-lock.json`: there is nothing to run, so there is nothing to keep apart. `mode: single` does
-everything in one job, and Maven never starts in it, whatever the settings say. The lists are checked in the same way there.
-[How to add it](npm.md#add-it).
+For npm, Python and GitHub Actions the bot only reads files: there is nothing to run, so there is nothing to keep apart. `mode: single`
+does everything in one job, and Maven never starts in it, whatever the settings say. The lists are checked in the same way there. How to
+add it: [npm](npm.md#add-it), [Python](python.md#add-it), [GitHub Actions](github-actions.md#add-it).
 
 ## Why Python
 
