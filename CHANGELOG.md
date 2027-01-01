@@ -12,6 +12,7 @@ comments were in Russian. Now all of it is in English: files, names, comments an
 
 - The README now says why the bot is built this way, with links to the [Hammerhall Ledger](https://hammerhall.io/en/ledger), and how the
   project lives: in active use at Hammerhall, developed by one author at a calm pace.
+- The README is also in Simplified Chinese, Brazilian Portuguese, Japanese and Spanish. The other pages stay in English and Russian.
 - If you link to files of this repository: `sverka.py` is now `comparison.py`, `yazyki` is `ecosystems`, `testy` is `tests`, `primer` is
   `example`.
 - The settings, the comment and the file handed from job to job are the same. There is no hurry to take this release; when you do,
@@ -79,6 +80,8 @@ If you called the bot by the SHA of a commit before v0.1.0:
 
 - В README теперь сказано, почему бот так устроен, со ссылками на [Hammerhall Ledger](https://hammerhall.io/ledger), и как живёт
   проект: активно используется внутри Hammerhall, развивает его один автор, в спокойном ритме.
+- README теперь есть ещё на четырёх языках: упрощённом китайском, бразильском португальском, японском и испанском. Остальные страницы —
+  по-английски и по-русски.
 - Если вы ссылаетесь на файлы репозитория: `sverka.py` теперь `comparison.py`, `yazyki` — `ecosystems`, `testy` — `tests`, `primer` —
   `example`.
 - Настройки, комментарий и файл, который задачи передают друг другу, прежние. Спешить с этим выпуском незачем; когда возьмёте,
